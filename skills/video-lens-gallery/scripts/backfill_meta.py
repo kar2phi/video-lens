@@ -23,6 +23,16 @@ import re
 import subprocess
 import sys
 
+# Windows writes to consoles and pipes in the ANSI code page (cp1252), which cannot encode
+# emoji, most non-Latin text or the arrows this script prints, so `print` crashes. This
+# script does not import venv_env (which does the same for the fetch scripts), so switch here.
+if os.name == "nt":
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
 
 META_SCRIPT_START = '<script type="application/json" id="video-lens-meta">'
 

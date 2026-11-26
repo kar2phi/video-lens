@@ -10,12 +10,23 @@ if it is not already present.
 """
 import argparse
 import json
+import os
 import pathlib
 import re
 import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
+
+# Windows writes to consoles and pipes in the ANSI code page (cp1252), which cannot encode
+# emoji, most non-Latin text or the arrows this script prints, so `print` crashes. This
+# script does not import venv_env (which does the same for the fetch scripts), so switch here.
+if os.name == "nt":
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
 
 
 SCRIPT_START = '<script type="application/json" id="video-lens-meta">'

@@ -49,6 +49,16 @@ from datetime import date, datetime, timezone
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
 
+# Windows writes to consoles and pipes in the ANSI code page (cp1252), which cannot encode
+# emoji, most non-Latin text or the arrows this script prints, so `print` crashes. This
+# script does not import venv_env (which does the same for the fetch scripts), so switch here.
+if os.name == "nt":
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from library import library_dir  # noqa: E402
 from share_payload import SchemaError, clean_text, share_tag_ok, validate_payload  # noqa: E402

@@ -23,6 +23,11 @@ it was reconstructed from.
   code. They also write UTF-8 on Windows, so an emoji or non-Latin text in a description or
   transcript no longer crashes them with a cp1252 `UnicodeEncodeError`. macOS and Linux are
   unchanged.
+- **Windows: the report opens, and the gallery builds.** Under Git Bash, Cygwin or WSL without
+  `xdg-open`, the report now opens in the default browser through `rundll32`, which takes the
+  URL as a plain argument, so no character in a path can run a command. The renderer and the
+  gallery scripts write UTF-8 on a Windows console, so `build_index.py` no longer stops on its
+  own "→" before it copies `index.html`.
 - **Recommendations: three fixes, and one section less.** `recs.py stats` counts a video
   once, under the section it was first shown in, so a Top pick listed again no longer leaves the
   Top figure; a video that was both summarised and watched counts once in "acted on". The live

@@ -44,6 +44,23 @@ to_posix() {
   printf '%s\n' "$p"
 }
 
+# Open URL $1 in the default browser, or say where to open it.
+open_url() {
+  if command -v open &>/dev/null; then
+    open "$1"
+  elif command -v xdg-open &>/dev/null; then
+    xdg-open "$1"
+  elif command -v rundll32.exe &>/dev/null; then
+    # Windows (Git Bash, Cygwin, WSL). rundll32 takes the URL as a plain argument;
+    # `cmd.exe /c start` or a PowerShell -Command string would parse & | ^ ' in it.
+    # MSYS2_ARG_CONV_EXCL keeps Git Bash from rewriting the URL as a POSIX path.
+    MSYS2_ARG_CONV_EXCL="*" rundll32.exe url.dll,FileProtocolHandler "$1" \
+      || echo "Open $1 in your browser"
+  else
+    echo "Open $1 in your browser"
+  fi
+}
+
 # Command line of pid $1. Cygwin's ps has no -o, so fall back to /proc.
 proc_args() {
   ps -p "$1" -o args= 2>/dev/null \
@@ -211,13 +228,7 @@ fi
 # Open in browser
 URL="http://localhost:${PORT}/${URL_PATH}"
 if [[ "${NO_BROWSER:-}" != "1" ]]; then
-  if command -v open &>/dev/null; then
-      open "$URL"
-  elif command -v xdg-open &>/dev/null; then
-      xdg-open "$URL"
-  else
-      echo "Open $URL in your browser"
-  fi
+  open_url "$URL"
 fi
 
 echo "HTML_REPORT: $HTML_PATH"

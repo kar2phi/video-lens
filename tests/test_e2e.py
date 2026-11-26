@@ -619,6 +619,76 @@ def test_to_posix_lowercases_the_drive_letter_under_old_bash():
     assert r.stdout == "/c/Users/me/report.html\n"
 
 
+def _open_url(bin_dir, url, tools=()):
+    """Run serve_report.sh's open_url with a PATH that holds only fake `tools`, each of
+    which writes its argv, one per line, to <bin_dir>/<tool>.args."""
+    script = (SCRIPT_DIR / "serve_report.sh").read_text(encoding="utf-8")
+    func = re.search(r"^open_url\(\) \{\n.*?^\}\n", script, re.M | re.S).group(0)
+    bin_dir.mkdir()
+    for tool in tools:
+        fake = bin_dir / tool
+        fake.write_text(f'#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done > "{fake}.args"\n')
+        fake.chmod(0o755)
+    return subprocess.run([shutil.which("bash"), "-c", func + 'open_url "$1"', "bash", url],
+                          capture_output=True, text=True, timeout=10, env={"PATH": str(bin_dir)})
+
+
+def test_open_url_on_windows_passes_the_url_as_one_plain_argument(tmp_path):
+    """Without open or xdg-open (Git Bash, Cygwin), rundll32 opens the report. The URL
+    reaches it unchanged, so & | ^ ' in a path cannot start another command."""
+    url = "http://localhost:8765/reports/a&calc|b^c'd.html"
+    r = _open_url(tmp_path / "bin", url, tools=["rundll32.exe"])
+    assert r.returncode == 0, r.stderr
+    args = (tmp_path / "bin" / "rundll32.exe.args").read_text().splitlines()
+    assert args == ["url.dll,FileProtocolHandler", url]
+    assert r.stdout == ""
+
+
+def test_open_url_prefers_open_and_falls_back_to_a_hint(tmp_path):
+    url = "http://localhost:8765/x.html"
+    _open_url(tmp_path / "both", url, tools=["open", "rundll32.exe"])
+    assert (tmp_path / "both" / "open.args").read_text() == url + "\n"
+    assert not (tmp_path / "both" / "rundll32.exe.args").exists()
+    r = _open_url(tmp_path / "none", url)
+    assert r.stdout == f"Open {url} in your browser\n"
+
+
+# Plays Windows for one import: the script's own `import os` gets an os whose name is
+# "nt", so its console block runs, while pathlib and the rest keep the real os.
+WINDOWS_CONSOLE_PROBE = (
+    "import os, sys, types\n"
+    "import argparse, concurrent.futures, datetime, html.parser, json, pathlib, re, shutil\n"
+    "import subprocess, time, unicodedata, urllib.parse\n"
+    "class FakeOs(types.ModuleType):\n"
+    "    name = 'nt'\n"
+    "    def __getattr__(self, attr): return getattr(os, attr)\n"
+    "sys.path.insert(0, {scripts!r})\n"
+    "sys.modules['os'] = FakeOs('os')\n"
+    "import {module}\n"
+    "sys.modules['os'] = os\n"
+    "print('manifest.json \\u2192 \\U0001f517 Caf\\u00e9 \\u6771\\u4eac')\n"
+    "print('\\u2192', file=sys.stderr)\n"
+)
+
+
+@pytest.mark.parametrize("scripts, module", [
+    (SCRIPT_DIR, "render_report"),
+    (GALLERY_SCRIPT_DIR, "build_index"),
+    (GALLERY_SCRIPT_DIR, "backfill_meta"),
+], ids=["render_report", "build_index", "backfill_meta"])
+def test_scripts_without_venv_env_print_utf8_on_windows(tmp_path, scripts, module):
+    """These scripts do not import venv_env, so they switch a cp1252 Windows console to
+    UTF-8 themselves; build_index's "manifest.json →" line crashed there before."""
+    probe = tmp_path / "probe.py"
+    probe.write_text(WINDOWS_CONSOLE_PROBE.format(scripts=str(scripts), module=module),
+                     encoding="utf-8")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}  # what a Windows console gives Python
+    r = subprocess.run([sys.executable, str(probe)], capture_output=True, env=env, timeout=30)
+    assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
+    assert r.stdout.decode("utf-8") == "manifest.json → \U0001f517 Café 東京\n"
+    assert r.stderr.decode("utf-8") == "→\n"
+
+
 def test_build_index(tmp_path):
     """Fast, no-network check: build_index.py scans reports and writes manifest.json."""
     BUILD_INDEX = GALLERY_SCRIPT_DIR / "build_index.py"
