@@ -17,6 +17,12 @@ it was reconstructed from.
 - **Prints as a document.** Printing a report (or saving it as PDF) shows the video's thumbnail
   in place of the player, opens the outline, the key points and the video description, prints in
   the light palette whatever the theme, and sets the section headings in bold black.
+- **Windows: the fetch scripts print their output again (#16).** On Windows, `os.execve` does
+  not replace the process, so switching to video-lens's venv ended the script with exit 0 and
+  no output. The scripts now run the venv's Python as a child, wait for it and pass on its exit
+  code. They also write UTF-8 on Windows, so an emoji or non-Latin text in a description or
+  transcript no longer crashes them with a cp1252 `UnicodeEncodeError`. macOS and Linux are
+  unchanged.
 - **Recommendations: three fixes, and one section less.** `recs.py stats` counts a video
   once, under the section it was first shown in, so a Top pick listed again no longer leaves the
   Top figure; a video that was both summarised and watched counts once in "acted on". The live

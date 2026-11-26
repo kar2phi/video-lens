@@ -141,6 +141,43 @@ def test_no_reexec_without_a_venv(tmp_path):
     assert prefix.resolve() == Path(sys.prefix).resolve()
 
 
+# Plays Windows on any OS (issue 16), for venv_env alone: os.name is "nt" only while
+# venv_env reloads (so its UTF-8 branch runs), then venv_env sees an `os` that says "nt"
+# while pathlib keeps the real one. The venv lookups keep the POSIX layout the real test
+# venv has on disk.
+WINDOWS_PROBE = (
+    "import importlib, os, pathlib, sys, types; sys.path.insert(0, {scripts!r})\n"
+    "import venv_env\n"
+    "real = os.name; os.name = 'nt'; importlib.reload(venv_env); os.name = real\n"
+    "class FakeOs(types.ModuleType):\n"
+    "    name = 'nt'\n"
+    "    def execve(self, *a): sys.exit('os.execve called: Windows loses the output')\n"
+    "    def __getattr__(self, attr): return getattr(os, attr)\n"
+    "venv_env.os = FakeOs('os')\n"
+    "venv_env.venv_python = lambda venv=None: pathlib.Path(venv) / 'bin' / 'python'\n"
+    "venv_env.venv_has = lambda module, venv=None: True\n"
+    "venv_env.reexec_if_needed('vl_stub_mod')\n"
+    "print(sys.prefix); print(sys.argv[1:]); print('\\U0001f517 Café 東京')\n"
+    "sys.exit(3)\n"
+)
+
+
+def test_windows_reexec_runs_a_child_and_passes_output_and_exit_code(tmp_path):
+    v = _real_venv(tmp_path / "v", "vl_stub_mod")
+    probe = tmp_path / "probe.py"
+    probe.write_text(WINDOWS_PROBE.format(scripts=str(SCRIPT_DIR)), encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != venv_env.REEXEC_MARK}
+    env["VIDEO_LENS_VENV"] = str(v)
+    env["PYTHONIOENCODING"] = "cp1252"  # what a Windows console or pipe gives Python
+    r = subprocess.run([sys.executable, str(probe), "--", "abc"],
+                       capture_output=True, env=env, timeout=30)
+    assert r.returncode == 3, r.stderr.decode("utf-8", "replace")
+    prefix, argv, text = r.stdout.decode("utf-8").splitlines()
+    assert Path(prefix).resolve() == v.resolve()  # printed by the venv's child only
+    assert argv == "['--', 'abc']"
+    assert text == "\U0001f517 Café 東京"
+
+
 # ---------- preflight ----------
 
 def _preflight(tmp_path, venv, *, path=None, no_site=False):

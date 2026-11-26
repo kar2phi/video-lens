@@ -21,7 +21,18 @@ import importlib.util
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
+
+# Windows writes to consoles and pipes in the ANSI code page (cp1252), which cannot encode
+# emoji or most non-Latin text, so a description or transcript crashes `print` (issue 16).
+# Every fetch script imports this module first, so switch their output to UTF-8 here.
+if os.name == "nt":
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
 
 REEXEC_MARK = "VIDEO_LENS_VENV_REEXEC"
 
@@ -90,6 +101,10 @@ def reexec_if_needed(module: str) -> None:
     script = os.path.abspath(sys.argv[0])
     sys.stdout.flush()
     sys.stderr.flush()
+    if os.name == "nt":
+        # Windows has no real exec: os.execve starts a new process and ends this one at once,
+        # so the caller sees exit 0 and none of the output (issue 16). Wait for a child instead.
+        sys.exit(subprocess.call([py, script, *sys.argv[1:]], env=env))
     os.execve(py, [py, script, *sys.argv[1:]], env)
 
 
