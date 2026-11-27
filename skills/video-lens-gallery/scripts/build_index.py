@@ -99,6 +99,11 @@ def find_index_html() -> pathlib.Path | None:
     return None
 
 
+def _is_dev_sample(path: pathlib.Path) -> bool:
+    """`task dev` renders a made-up sample report into the reports folder; it is not a real report."""
+    return "sample_output" in path.name
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build video-lens manifest.json")
     parser.add_argument("--dir", required=True, help="Directory containing video-lens HTML reports")
@@ -123,6 +128,8 @@ def main():
     if reports_subdir.is_dir():
         for path in sorted(reports_subdir.glob("*video-lens*.html"),
                            key=lambda p: p.name, reverse=True):
+            if _is_dev_sample(path):
+                continue
             meta = extract_meta(path)
             if meta is None:
                 skipped += 1
@@ -138,7 +145,7 @@ def main():
     # Phase 2: root (backward compat — old flat layout)
     for path in sorted(scan_dir.glob("*video-lens*.html"),
                        key=lambda p: p.name, reverse=True):
-        if path.name == "index.html" or path.name in seen:
+        if path.name == "index.html" or path.name in seen or _is_dev_sample(path):
             continue
         meta = extract_meta(path)
         if meta is None:

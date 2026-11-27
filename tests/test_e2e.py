@@ -690,6 +690,29 @@ def test_build_index_folds_tags_in_manifest(tmp_path):
     assert manifest["reports"][0]["tags"] == ["ai coding", "productivity"]
 
 
+def test_build_index_skips_dev_sample(tmp_path):
+    """`task dev` writes video-lens_sample_output.html into reports/; neither scan lists it."""
+    BUILD_INDEX = GALLERY_SCRIPT_DIR / "build_index.py"
+
+    def report(title):
+        meta = json.dumps({"videoId": "bjdBVZa66oU", "title": title, "tags": [], "keywords": []})
+        return f'<html><body><script type="application/json" id="video-lens-meta">{meta}</script></body></html>'
+
+    reports_dir = tmp_path / "reports"
+    reports_dir.mkdir()
+    (reports_dir / "video-lens_sample_output.html").write_text(report("Sample"), encoding="utf-8")
+    (tmp_path / "video-lens_sample_output.html").write_text(report("Sample"), encoding="utf-8")
+    (reports_dir / "2025-01-01-000000-video-lens_real.html").write_text(report("Real"), encoding="utf-8")
+
+    r = subprocess.run(
+        [sys.executable, str(BUILD_INDEX), "--dir", str(tmp_path)],
+        capture_output=True, text=True,
+    )
+    assert r.returncode == 0, f"build_index failed:\n{r.stderr}"
+    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    assert [m["title"] for m in manifest["reports"]] == ["Real"]
+
+
 def test_backfill_meta_escapes_script_closers(tmp_path):
     """backfill_meta must match render_report._serialize_meta and escape </ in JSON."""
     BACKFILL = GALLERY_SCRIPT_DIR / "backfill_meta.py"
