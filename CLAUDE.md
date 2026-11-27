@@ -18,6 +18,7 @@ No AI attribution: never add a `Co-Authored-By: Claude …` trailer (or any `nor
 
 ```bash
 task install-libraries                      # installs Python dependencies (pip install -r requirements.txt)
+task install                                # points git at .githooks/ (pre-commit runs task test)
 task install-skill                          # installs skill for all detected agents via npx skills CLI
 task install-skill-local AGENT=claude       # copies skills/video-lens/ → ~/.claude/skills/video-lens/
 task install-raycast                        # copies tools/raycast-video-lens.sh → ~/.raycast/scripts/video-lens.sh

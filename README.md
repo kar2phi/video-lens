@@ -57,6 +57,7 @@ nothing about you and never updates without asking
 | **Optional:** videos without captions       | `mlx-whisper` and `ffmpeg`, Apple Silicon only                      |
 | **Optional:** yt-dlp edge cases             | [Deno](https://deno.com), only if yt-dlp fails on a video           |
 | **Optional:** install from a clone          | [Task](https://taskfile.dev) (`brew install go-task`)               |
+| **Optional:** run the tests                 | Task and [uv](https://docs.astral.sh/uv/) (`brew install uv`)       |
 | **Optional:** a global hotkey               | [Raycast](https://www.raycast.com), macOS                           |
 
 The skill installs the Python packages on first use (see Install). The first local transcription downloads a Whisper

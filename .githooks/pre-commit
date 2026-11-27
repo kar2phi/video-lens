@@ -1,0 +1,16 @@
+#!/bin/sh
+# The fast tests before every commit: `task test` (viewer build check, then pytest without the
+# slow and network tests). It checks the working tree, not the staged snapshot.
+# Skip once with `git commit --no-verify`. `task install` (or `task hooks`) points git at this folder.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+# Git hands the hook this repo's GIT_DIR/GIT_INDEX_FILE; unset them so tests that run git
+# in temp folders don't read this repo's index.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+if ! command -v task >/dev/null 2>&1; then
+  echo "pre-commit: task not found (https://taskfile.dev); install it or commit with --no-verify" >&2
+  exit 1
+fi
+task test || {
+  echo "pre-commit: refused. Fix the failing tests above, or commit with --no-verify" >&2
+  exit 1
+}

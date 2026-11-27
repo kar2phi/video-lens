@@ -29,6 +29,11 @@ task test-real                 # real YouTube: recs sources, Whisper audio downl
 task test-full                 # everything, including a real agent run (slow, needs an API key)
 ```
 
+The test tasks run pytest through [uv](https://docs.astral.sh/uv/) (`brew install uv`), in an
+environment built from `requirements.txt`, so they need no packages in your own Python and never
+touch video-lens's venv. `task install` points git at `.githooks/`, whose pre-commit hook runs
+`task test`; skip it once with `git commit --no-verify`.
+
 Every test runs against made-up data: `tests/recs_world.py` builds channels, topics and a
 library for the recs tests, and `tests/fake_share_service.py` stands in for the share service,
 checked against `tests/share_contract.json`.

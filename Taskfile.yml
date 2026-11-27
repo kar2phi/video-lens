@@ -27,19 +27,29 @@ tasks:
     desc: Install Python dependencies
     cmd: pip install -r requirements.txt
 
+  install:
+    desc: Set up a checkout for development (the git hooks)
+    cmds:
+      - task: hooks
+
+  hooks:
+    desc: Point git at .githooks/, whose pre-commit hook runs task test
+    cmds:
+      - git config core.hooksPath .githooks
+
   test:
     desc: Run fast tests (no network, no LLM) — whole tests/ dir
     cmds:
       - python3 tools/build_viewer.py --check
-      - python3 -m pytest tests/ -v -m "not slow and not network"
+      - uv run --no-project --with-requirements requirements.txt python3 -m pytest tests/ -v -m "not slow and not network"
 
   test-real:
     desc: Real YouTube fetches for the recs sources and the Whisper audio download (network, no LLM, ~1 min)
-    cmd: python3 -m pytest tests/ -v -m network
+    cmd: uv run --no-project --with-requirements requirements.txt python3 -m pytest tests/ -v -m network
 
   test-full:
     desc: Run all tests including real Claude session (slow, requires API key)
-    cmd: python3 -m pytest tests/ -v
+    cmd: uv run --no-project --with-requirements requirements.txt python3 -m pytest tests/ -v
 
   dev:
     desc: Rebuild template.html from viewer/ and serve a sample report (v1 payload)
