@@ -299,10 +299,25 @@ h1 {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
+/* Shown only in print, where the player cannot play (local reports; the share page has none).
+   Lazy and hidden, so the screen never fetches it: a report contacts YouTube only for the player. */
+.print-thumb { display: none; }
+
+/* Print: the thumbnail in place of the player, both panes and every collapsed part open,
+   the light palette (tokens.css keeps dark to the screen), headings black and bold. */
 @media print {
   .layout { display: block; }
   .watch { position: static; height: auto; display: block; background: none; }
-  .stage, .rail, .divider, .tool, .kp-refs { display: none !important; }
+  .stage { position: static; background: none; border: 0; }
+  .player, .timeline, .nowbar, .tabs, .rail, .divider, .tool, .kp-refs { display: none !important; }
+  .print-thumb { display: block; width: 60%; max-width: 440px; margin: 0 var(--pad) 1rem; border-radius: 6px; }
+  .outline, #read { display: block !important; }
   .outline { overflow: visible; border: 0; }
+  .outline .sec-head { position: static; background: none; }
   .outline-detail, .kp-list > li > p { display: block !important; }
+  h2, #takeaway h2 { color: #000; font-weight: 700; }
+}
+/* Apart from the block above: a browser without ::details-content drops only this rule. */
+@media print {
+  details::details-content { display: block; content-visibility: visible; }
 }

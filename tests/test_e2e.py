@@ -1768,7 +1768,7 @@ def test_template_honours_os_colour_scheme_on_first_visit():
     """024-B6: the gallery falls back to prefers-color-scheme, the report did not,
     so a dark-mode user's first visit showed a white report beside a dark gallery."""
     tpl = TEMPLATE.read_text(encoding="utf-8")
-    assert "@media (prefers-color-scheme: dark)" in tpl
+    assert "@media screen and (prefers-color-scheme: dark)" in tpl
     assert ':root:not([data-theme="light"])' in tpl
     assert 'theme: "theme", // shared with the gallery' in tpl
 

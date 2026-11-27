@@ -15,7 +15,7 @@
    and the share build emits it for the site pages of the share service (video-lens-core).
    No other stylesheet defines a color token; a test fails when one does.
    Dark follows the OS unless the reader chose light ([data-theme] on <html>); script-free pages
-   have no data-theme and simply follow the OS. */
+   have no data-theme and simply follow the OS. Print always takes the light palette. */
 
 :root {
   --paper: #f9f9f7;      /* page background */
@@ -45,8 +45,9 @@
   color-scheme: light;
 }
 
-/* Dark: the OS setting, unless the reader chose light. The same values again for a chosen dark. */
-@media (prefers-color-scheme: dark) {
+/* Dark: the OS setting, unless the reader chose light. The same values again for a chosen dark.
+   Screen only, so a printout is light whatever the theme. */
+@media screen and (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --paper: #1c1916;
     --pane: #14110f;
@@ -67,24 +68,26 @@
     color-scheme: dark;
   }
 }
-:root[data-theme="dark"] {
-  --paper: #1c1916;
-  --pane: #14110f;
-  --card: #211e1b;
-  --text: #d0cdc8;
-  --strong: #f0ede8;
-  --muted: #9a948f;
-  --label: #8f8983;
-  --line: #2c2925;
-  --pane-line: #2a2520;
-  --accent: #e05a4a;
-  --on-accent: #14110f;
-  --accent-soft: rgba(224, 90, 74, 0.1);
-  --video: #000;
-  --term: #110e0c;
-  --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.3);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 48px -12px rgba(0, 0, 0, 0.7);
-  color-scheme: dark;
+@media screen {
+  :root[data-theme="dark"] {
+    --paper: #1c1916;
+    --pane: #14110f;
+    --card: #211e1b;
+    --text: #d0cdc8;
+    --strong: #f0ede8;
+    --muted: #9a948f;
+    --label: #8f8983;
+    --line: #2c2925;
+    --pane-line: #2a2520;
+    --accent: #e05a4a;
+    --on-accent: #14110f;
+    --accent-soft: rgba(224, 90, 74, 0.1);
+    --video: #000;
+    --term: #110e0c;
+    --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.3);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 16px 48px -12px rgba(0, 0, 0, 0.7);
+    color-scheme: dark;
+  }
 }
 
 /* video-lens components: the pieces every local page shares (038 §5 D5, D7). tools/build_viewer.py
@@ -542,12 +545,27 @@ h1 {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
+/* Shown only in print, where the player cannot play (local reports; the share page has none).
+   Lazy and hidden, so the screen never fetches it: a report contacts YouTube only for the player. */
+.print-thumb { display: none; }
+
+/* Print: the thumbnail in place of the player, both panes and every collapsed part open,
+   the light palette (tokens.css keeps dark to the screen), headings black and bold. */
 @media print {
   .layout { display: block; }
   .watch { position: static; height: auto; display: block; background: none; }
-  .stage, .rail, .divider, .tool, .kp-refs { display: none !important; }
+  .stage { position: static; background: none; border: 0; }
+  .player, .timeline, .nowbar, .tabs, .rail, .divider, .tool, .kp-refs { display: none !important; }
+  .print-thumb { display: block; width: 60%; max-width: 440px; margin: 0 var(--pad) 1rem; border-radius: 6px; }
+  .outline, #read { display: block !important; }
   .outline { overflow: visible; border: 0; }
+  .outline .sec-head { position: static; background: none; }
   .outline-detail, .kp-list > li > p { display: block !important; }
+  h2, #takeaway h2 { color: #000; font-weight: 700; }
+}
+/* Apart from the block above: a browser without ::details-content drops only this rule. */
+@media print {
+  details::details-content { display: block; content-visibility: visible; }
 }
 
 </style>
@@ -1486,6 +1504,7 @@ h1 {
 <p class="file-count" id="file-count" aria-live="polite"></p>
 </div>
 </div>
+<img class="print-thumb" src="https://i.ytimg.com/vi/{{VIDEO_ID}}/hqdefault.jpg" alt="Video thumbnail" loading="lazy">
 <div class="nowbar" hidden>
 <button type="button" class="tool icon" id="sec-prev" aria-label="Previous section" title="Previous section [p]"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 2v12M13 2 6 8l7 6z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
 <button type="button" class="tool icon" id="sec-next" aria-label="Next section" title="Next section [n]"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M13 2v12M3 2l7 6-7 6z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg></button>

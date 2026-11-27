@@ -14,6 +14,9 @@ it was reconstructed from.
   gallery, Recommendations pages) out of `~/Downloads/video-lens`, for example into a notes
   vault. The report run, the gallery, sharing, Recommendations and `task dev` all follow it;
   unset, nothing changes.
+- **Prints as a document.** Printing a report (or saving it as PDF) shows the video's thumbnail
+  in place of the player, opens the outline, the key points and the video description, prints in
+  the light palette whatever the theme, and sets the section headings in bold black.
 - **Recommendations: three fixes, and one section less.** `recs.py stats` counts a video
   once, under the section it was first shown in, so a Top pick listed again no longer leaves the
   Top figure; a video that was both summarised and watched counts once in "acted on". The live
