@@ -21,6 +21,10 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from venv_env import ytdlp_path  # noqa: E402
 
+# The version of what this script prints (stdout and exit codes). Bump it when that output
+# changes, and only then: a refactor that prints the same keeps the number.
+OUTPUT_FORMAT = 1
+
 _SETUP = pathlib.Path(__file__).resolve().parent / "setup.py"
 YTDLP_MISSING_MSG = (f"ERROR:YTDLP_MISSING: yt-dlp not installed — run: python3 \"{_SETUP}\" yt-dlp"
                      " (or brew install yt-dlp)")

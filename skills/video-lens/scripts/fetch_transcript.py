@@ -20,6 +20,10 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from venv_env import reexec_if_needed  # noqa: E402
 
+# The version of what this script prints (stdout and exit codes). Bump it when that output
+# changes, and only then: a refactor that prints the same keeps the number.
+OUTPUT_FORMAT = 1
+
 
 def _json_str(raw):
     """Decode a captured JSON string body; fall back to the raw text."""
