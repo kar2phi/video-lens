@@ -66,7 +66,8 @@ video-lens/
 ## Dev
 
 ```bash
-task dev   # renders template → ~/Downloads/sample_output.html, serves at http://localhost:8765/sample_output.html
+task dev   # renders template → ~/Downloads/video-lens/reports/video-lens_sample_output.html,
+           # serves at http://localhost:8765/reports/video-lens_sample_output.html
 ```
 
 ## Tests
