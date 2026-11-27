@@ -641,7 +641,7 @@ def test_runs_as_a_script_with_the_stdlib_only(env, tmp_path):
                           capture_output=True, text=True, env=environ, timeout=30)
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == "OFFER: on"
-    for script in ("share_report.py", "share_payload.py"):
+    for script in ("share_report.py", "share_payload.py", "library.py"):
         imports = {line.split()[1].split(".")[0] for line in (SCRIPTS / script).read_text().splitlines()
                    if line.startswith(("import ", "from "))}
-        assert imports <= set(sys.stdlib_module_names) | {"share_payload"}, script
+        assert imports <= set(sys.stdlib_module_names) | {"share_payload", "library"}, script

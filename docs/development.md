@@ -58,6 +58,7 @@ video-lens/
         fetch_transcript.py
         fetch_metadata.py
         preflight.py
+        library.py        ← where the library lives: $VIDEO_LENS_DIR or ~/Downloads/video-lens
         update_check.py   ← once a day, tells the user when a newer video-lens is out (058)
         render_report.py
         serve_report.sh

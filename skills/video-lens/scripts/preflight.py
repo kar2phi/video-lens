@@ -31,6 +31,7 @@ Stdout on success (lines that apply only):
                                  # share (the closing share offer is on); may be empty
     START_EPOCH: <int>
     SCRIPTS_DIR: <absolute>      # directory holding the video-lens scripts
+    LIBRARY_DIR: <absolute>      # the library: $VIDEO_LENS_DIR, else ~/Downloads/video-lens
     PAYLOAD_PATH: <absolute>     # $XDG_CACHE_HOME/video-lens/payloads/payload-XXXX/payload.json (0700 parent, file not pre-created)
     DUPLICATE_PATH: <absolute>   # newest match by mtime, if any
     EXISTING_TAGS: a, b, c, …    # top tags across saved reports (omitted when no manifest yet)
@@ -52,6 +53,7 @@ from urllib.parse import parse_qs, urlparse
 
 import update_check
 from transcribe_local import MIN_YTDLP, whisper_platform_supported, ytdlp_version
+from library import library_dir
 from venv_env import module_available, module_version, parse_version, ytdlp_path
 
 # Oldest youtube-transcript-api known to work against YouTube today. Raise it when
@@ -59,14 +61,16 @@ from venv_env import module_available, module_version, parse_version, ytdlp_path
 KNOWN_GOOD_TRANSCRIPT_API = "1.2.4"
 
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
-REPORTS_DIR = pathlib.Path.home() / "Downloads" / "video-lens" / "reports"
-MANIFEST_PATH = pathlib.Path.home() / "Downloads" / "video-lens" / "manifest.json"
-# Deliberately outside ~/Downloads/video-lens: serve_report.sh serves that whole
+LIBRARY_DIR = library_dir()
+REPORTS_DIR = LIBRARY_DIR / "reports"
+MANIFEST_PATH = LIBRARY_DIR / "manifest.json"
+# Deliberately outside the library: serve_report.sh serves that whole
 # tree over loopback, and payload dirs hold the full generated content of every run.
 PAYLOAD_BASE_DIR = (
     pathlib.Path(os.environ.get("XDG_CACHE_HOME") or (pathlib.Path.home() / ".cache"))
     / "video-lens" / "payloads"
 )
+# Where versions before the payload move wrote them; always under ~/Downloads.
 LEGACY_PAYLOAD_BASE_DIR = pathlib.Path.home() / "Downloads" / "video-lens" / ".tmp"
 PAYLOAD_TTL_SECONDS = 7 * 24 * 60 * 60  # sweep payload-* dirs older than ~7 days
 EXISTING_TAGS_LIMIT = 40  # how many of the most-common tags to feed back to Step 3
@@ -412,6 +416,7 @@ def main() -> int:
     print(f"CAPABILITIES: {', '.join(probe_capabilities())}")
     print(f"START_EPOCH: {start_epoch}")
     print(f"SCRIPTS_DIR: {scripts_dir}")
+    print(f"LIBRARY_DIR: {LIBRARY_DIR}")
     print(f"PAYLOAD_PATH: {payload_path}")
     if dup is not None:
         print(f"DUPLICATE_PATH: {dup}")

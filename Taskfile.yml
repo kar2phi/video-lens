@@ -1,7 +1,8 @@
 version: '3'
 
 vars:
-  REPORTS_DIR: '{{.REPORTS_DIR | default (printf "%s/Downloads/video-lens" (env "HOME"))}}'
+  # The library: REPORTS_DIR=… on the command line, else $VIDEO_LENS_DIR, else ~/Downloads/video-lens.
+  REPORTS_DIR: '{{.REPORTS_DIR | default (env "VIDEO_LENS_DIR") | default (printf "%s/Downloads/video-lens" (env "HOME"))}}'
   PORT: '{{.PORT | default "8765"}}'
 
 tasks:
@@ -42,9 +43,11 @@ tasks:
 
   dev:
     desc: Rebuild template.html from viewer/ and serve a sample report (v1 payload)
+    env:
+      VIDEO_LENS_DIR: '{{.REPORTS_DIR}}'
     cmds:
       - python3 tools/yt_template_dev.py
-      - bash skills/video-lens/scripts/serve_report.sh ~/Downloads/video-lens/reports/video-lens_sample_output.html
+      - bash skills/video-lens/scripts/serve_report.sh "{{.REPORTS_DIR}}/reports/video-lens_sample_output.html" "{{.REPORTS_DIR}}"
 
   install-raycast:
     desc: "Copy tools/raycast-video-lens.sh to ~/.raycast/scripts/ (AGENT=claude|gemini|codex|cursor|opencode|copilot)"

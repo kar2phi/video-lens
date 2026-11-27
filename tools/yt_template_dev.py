@@ -14,9 +14,9 @@ import pathlib
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEMPLATE_PATH = REPO_ROOT / "skills" / "video-lens" / "template.html"
-OUTPUT_PATH = os.path.expanduser('~/Downloads/video-lens/reports/video-lens_sample_output.html')
-
 sys.path.insert(0, str(REPO_ROOT / "skills" / "video-lens" / "scripts"))
+from library import library_dir  # noqa: E402
+OUTPUT_PATH = str(library_dir() / "reports" / "video-lens_sample_output.html")
 from render_report import render_from_payload  # noqa: E402
 
 # ── Hardcoded content for https://www.youtube.com/watch?v=3Y1G9najGiI ──────

@@ -10,6 +10,10 @@ it was reconstructed from.
 
 ## [Unreleased]
 
+- **Keep your reports where you want.** Set `VIDEO_LENS_DIR` to move the library (reports,
+  gallery, Recommendations pages) out of `~/Downloads/video-lens`, for example into a notes
+  vault. The report run, the gallery, sharing, Recommendations and `task dev` all follow it;
+  unset, nothing changes.
 - **Recommendations: three fixes, and one section less.** `recs.py stats` counts a video
   once, under the section it was first shown in, so a Top pick listed again no longer leaves the
   Top figure; a video that was both summarised and watched counts once in "acted on". The live

@@ -80,8 +80,27 @@ same way. This is slower than captions and needs the optional packages above.
 /video-lens-recs what's new in Rust this week             # what to watch next, with reasons
 ```
 
-Reports are saved under `~/Downloads/video-lens/reports/`. After a report, say "share" for an
-unlisted link on video-lens.org and "unshare" to delete it. Nothing is uploaded unless you ask.
+Reports are saved under `~/Downloads/video-lens/reports/`, or somewhere else with
+`VIDEO_LENS_DIR` (below). After a report, say "share" for an unlisted link on video-lens.org and
+"unshare" to delete it. Nothing is uploaded unless you ask.
+
+### Where reports are saved
+
+`VIDEO_LENS_DIR` moves the whole library: reports, the gallery and its index, and the
+Recommendations pages. Set it to an absolute path where your agent's shell sees it, for example
+in `~/.zshenv`:
+
+```bash
+export VIDEO_LENS_DIR="$HOME/Notes/videos"
+```
+
+New reports then go to `$VIDEO_LENS_DIR/reports/`, the gallery is served from `$VIDEO_LENS_DIR`,
+and only reports in that folder can be shared. Reports already in `~/Downloads/video-lens` stay
+there: move them yourself if you want them in the gallery. Unset, everything stays in
+`~/Downloads/video-lens`.
+
+The local server serves the whole folder on `localhost:8765` while a report or the gallery is
+open, so give video-lens a folder of its own (`vault/videos`, not the vault itself).
 
 Sharing, the gallery, recommendations and their privacy, Raycast and troubleshooting:
 [docs/guide.md](docs/guide.md). What changed: [CHANGELOG.md](CHANGELOG.md).

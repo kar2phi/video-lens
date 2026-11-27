@@ -56,7 +56,11 @@ def runs_dir() -> pathlib.Path:
 
 
 def library_dir() -> pathlib.Path:
-    return pathlib.Path(os.environ.get("VIDEO_LENS_LIBRARY") or (pathlib.Path.home() / "Downloads" / "video-lens"))
+    """VIDEO_LENS_LIBRARY (tests), else VIDEO_LENS_DIR as video-lens reads it, else ~/Downloads/video-lens."""
+    raw = os.environ.get("VIDEO_LENS_LIBRARY") or os.environ.get("VIDEO_LENS_DIR", "").strip()
+    if raw:
+        return pathlib.Path(raw).expanduser().absolute()
+    return pathlib.Path.home() / "Downloads" / "video-lens"
 
 
 def pages_dir() -> pathlib.Path:

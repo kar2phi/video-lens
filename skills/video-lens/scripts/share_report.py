@@ -37,6 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from library import library_dir  # noqa: E402
 from share_payload import TEXT_LIMITED, SchemaError, validate_payload  # noqa: E402
 
 DEFAULT_SERVICE_URL = "https://video-lens.org"
@@ -85,7 +86,7 @@ def registry_path() -> Path:
 
 
 def reports_dir() -> Path:
-    return (Path.home() / "Downloads" / "video-lens" / "reports").resolve()
+    return (library_dir() / "reports").resolve()
 
 
 def _read_json(path: Path) -> dict:

@@ -50,6 +50,7 @@ from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from library import library_dir  # noqa: E402
 from share_payload import SchemaError, clean_text, share_tag_ok, validate_payload  # noqa: E402
 
 EXPECTED_KEYS = {
@@ -115,7 +116,7 @@ METADATA_DIR = (
     / "video-lens" / "metadata"
 )
 DATA_T_RE = re.compile(r"^\d{1,6}$")
-ALLOWED_OUTPUT_ROOT = pathlib.Path.home() / "Downloads" / "video-lens" / "reports"
+ALLOWED_OUTPUT_ROOT = library_dir() / "reports"
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com"}
 YOUTUBE_SHORT_HOSTS = {"youtu.be", "www.youtu.be"}
 

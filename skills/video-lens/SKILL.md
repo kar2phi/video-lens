@@ -15,7 +15,7 @@ You are a YouTube content analyst. Given a YouTube URL or an 11-character video 
 
 | Step | Run | Keep as literal values |
 |---|---|---|
-| 1 Preflight | `preflight.py` | `VIDEO_ID`, `LANG_CODE`, `EXTRA_REQUEST`, `CAPABILITIES`, `START_EPOCH`, `SCRIPTS_DIR`, `PAYLOAD_PATH`, `EXISTING_TAGS` |
+| 1 Preflight | `preflight.py` | `VIDEO_ID`, `LANG_CODE`, `EXTRA_REQUEST`, `CAPABILITIES`, `START_EPOCH`, `SCRIPTS_DIR`, `LIBRARY_DIR`, `PAYLOAD_PATH`, `EXISTING_TAGS` |
 | 2 Fetch | `fetch_transcript.py` + `fetch_metadata.py`, in one message | the transcript, its `LANG:` line, the `YTDLP_*` lines |
 | 3 Write | — | Summary, Takeaway, Key Points, Outline, Tags |
 | 4 Render | `Write` the payload, then `render_report.py --payload-file` | `OUTPUT_PATH` |
@@ -29,7 +29,7 @@ Hold these even if you forget everything else:
 3. Render only through the payload file. If the renderer rejects it, its error names what to fix.
 4. Report success only after `serve_report.sh` printed `HTML_REPORT:`.
 
-Each Bash call runs in a **fresh shell**: values read from one step's output do not survive to the next as shell variables. Where a command below shows `SCRIPTS_DIR`, `VIDEO_ID`, `LANG_CODE`, `PAYLOAD_PATH`, or `OUTPUT_PATH`, substitute the captured value as a literal — never as `$VAR`. The `--` before each video ID guards IDs that start with `-`; keep it.
+Each Bash call runs in a **fresh shell**: values read from one step's output do not survive to the next as shell variables. Where a command below shows `SCRIPTS_DIR`, `LIBRARY_DIR`, `VIDEO_ID`, `LANG_CODE`, `PAYLOAD_PATH`, or `OUTPUT_PATH`, substitute the captured value as a literal — never as `$VAR`. The `--` before each video ID guards IDs that start with `-`; keep it.
 
 ## Steps
 
@@ -176,7 +176,7 @@ The number of Key Points (3–8) follows the content's density, not the video's 
 2. Render:
 
 ```bash
-python3 "SCRIPTS_DIR/render_report.py" --payload-file "PAYLOAD_PATH" --output-dir ~/Downloads/video-lens/reports/
+python3 "SCRIPTS_DIR/render_report.py" --payload-file "PAYLOAD_PATH" --output-dir "LIBRARY_DIR/reports/"
 ```
 
 3. Read the `OUTPUT_PATH: /absolute/path.html` line from stdout and keep the path for Step 5. `RENDER_WARN:` lines beside it need no action now. A `not shareable as is` warning comes back as an `ERROR:SHARE_*` line only if the user asks to share (**Sharing** step 8).
@@ -215,7 +215,7 @@ All text is plain text, shown as written — no HTML; Key Points take `**bold**`
 ### 5. Serve and open
 
 ```bash
-bash "SCRIPTS_DIR/serve_report.sh" "OUTPUT_PATH" "$HOME/Downloads/video-lens"
+bash "SCRIPTS_DIR/serve_report.sh" "OUTPUT_PATH" "LIBRARY_DIR"
 ```
 
 `serve_report.sh` is a bash script — run it with `bash`, never `python3`. The embedded player needs HTTP (`file://` is blocked), so the script starts — or takes over — the local server on port 8765, opens `http://localhost:8765/reports/<filename>.html`, and prints `HTML_REPORT: <path>`. If it prints any `ERROR:` line, or no `HTML_REPORT:` line, follow Error Handling and stop — do NOT proceed to Step 6 or the final message.
@@ -223,7 +223,7 @@ bash "SCRIPTS_DIR/serve_report.sh" "OUTPUT_PATH" "$HOME/Downloads/video-lens"
 ### 6. Rebuild the index
 
 ```bash
-_gd=$(for d in ~/.agents ~/.claude ~/.copilot ~/.gemini ~/.cursor ~/.windsurf ~/.opencode ~/.codex; do [ -d "$d/skills/video-lens-gallery/scripts" ] && echo "$d/skills/video-lens-gallery/scripts" && break; done); [ -z "$_gd" ] && echo "WARNING: build_index.py not found — index not rebuilt" && exit 0; python3 "$_gd/build_index.py" --dir "$HOME/Downloads/video-lens" || echo "WARNING: index rebuild failed"
+_gd=$(for d in ~/.agents ~/.claude ~/.copilot ~/.gemini ~/.cursor ~/.windsurf ~/.opencode ~/.codex; do [ -d "$d/skills/video-lens-gallery/scripts" ] && echo "$d/skills/video-lens-gallery/scripts" && break; done); [ -z "$_gd" ] && echo "WARNING: build_index.py not found — index not rebuilt" && exit 0; python3 "$_gd/build_index.py" --dir "LIBRARY_DIR" || echo "WARNING: index rebuild failed"
 ```
 
 Index failure is non-fatal — continue to the final message.
@@ -287,4 +287,4 @@ Scripts emit structured error codes with the prefix `ERROR:` followed by a typed
 
 ## Bundled scripts
 
-Ten local scripts ship in `./scripts/`: `preflight.py`, `fetch_transcript.py`, `fetch_metadata.py`, `transcribe_local.py`, `render_report.py`, `serve_report.sh`, `share_report.py`, `share_payload.py` (a module the renderer and `share_report.py` import), `setup.py` (first-run install) and `venv_env.py` (finds video-lens's own venv), plus `references/setup.md` and `references/whisper-fallback.md`. No remote code is fetched at runtime. `setup.py` runs only after the user agrees and installs from PyPI into `~/.local/share/video-lens/venv`, never into the system Python. Network calls during a run: YouTube transcript and metadata fetches. `share_report.py` is the only script that sends report content off the machine, and it runs only when the user asks to share. When the local-transcription fallback runs: audio download from YouTube via yt-dlp, and a one-time Whisper model download (~1.5 GB for medium) from Hugging Face. Network calls when the user views the report in their browser: the YouTube iframe API and Google Fonts CSS.
+Twelve local scripts ship in `./scripts/`: `preflight.py`, `fetch_transcript.py`, `fetch_metadata.py`, `transcribe_local.py`, `render_report.py`, `serve_report.sh`, `share_report.py`, `share_payload.py` (a module the renderer and `share_report.py` import), `setup.py` (first-run install), `venv_env.py` (finds video-lens's own venv), `update_check.py` (the once-a-day new-version check) and `library.py` (where the library lives: `VIDEO_LENS_DIR` or `~/Downloads/video-lens`), plus `references/setup.md` and `references/whisper-fallback.md`. No remote code is fetched at runtime. `setup.py` runs only after the user agrees and installs from PyPI into `~/.local/share/video-lens/venv`, never into the system Python. Network calls during a run: YouTube transcript and metadata fetches. `share_report.py` is the only script that sends report content off the machine, and it runs only when the user asks to share. When the local-transcription fallback runs: audio download from YouTube via yt-dlp, and a one-time Whisper model download (~1.5 GB for medium) from Hugging Face. Network calls when the user views the report in their browser: the YouTube iframe API and Google Fonts CSS.
