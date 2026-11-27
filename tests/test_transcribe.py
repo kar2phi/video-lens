@@ -193,6 +193,23 @@ def test_ytdlp_missing_is_fatal_download_error(tmp_path):
     assert "ERROR:YTDLP_MISSING" not in result.stdout
 
 
+@pytest.mark.parametrize("bad_id", [
+    "https://www.youtube.com/watch?v=bjdBVZa66oU",  # a URL, not an ID
+    "ytsearch:cat videos",                            # a yt-dlp search query
+    "abc",                                            # too short
+    "-Abc123XYZ_w",                                   # 12 characters
+])
+def test_anything_but_a_video_id_is_rejected(bad_id, tmp_path):
+    """Only an 11-character YouTube ID reaches yt-dlp, checked before the platform gate."""
+    env = {**os.environ, "VIDEO_LENS_VENV": str(tmp_path / "no-venv")}
+    result = subprocess.run(
+        [sys.executable, str(TRANSCRIBE), "--", bad_id],
+        capture_output=True, text=True, env=env,
+    )
+    assert result.returncode == 1
+    assert result.stdout.startswith("ERROR:INVALID_INPUT: not a YouTube video ID")
+
+
 @needs_apple_silicon
 def test_leading_dash_video_id_accepted_with_separator(tmp_path):
     """SKILL.md invokes scripts with `--` before the ID; an ID starting with
@@ -201,7 +218,7 @@ def test_leading_dash_video_id_accepted_with_separator(tmp_path):
     stub.write_text("raise ImportError('stubbed out for test')\n")
     env = {**os.environ, "VIDEO_LENS_VENV": str(tmp_path / "no-venv"), "PYTHONPATH": str(tmp_path)}
     result = subprocess.run(
-        [sys.executable, str(TRANSCRIBE), "--model", "tiny", "--", "-Abc123XYZ_w"],
+        [sys.executable, str(TRANSCRIBE), "--model", "tiny", "--", "-Abc123XYZ_"],
         capture_output=True, text=True, env=env,
     )
     assert result.returncode == 1

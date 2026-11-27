@@ -16,6 +16,7 @@ import argparse
 import datetime
 import pathlib
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,10 @@ SETUP_PY = pathlib.Path(__file__).resolve().parent / "setup.py"
 DOWNLOAD_TIMEOUT_SECONDS = 900  # total wall clock for the audio fetch
 MIN_YTDLP = (2026, 8, 19)
 MIN_YTDLP_LABEL = "2026.08.19"
+
+# The same check as fetch_transcript.py and preflight.py. yt-dlp takes any URL or a
+# `ytsearch:` query in the ID's place, so nothing else may reach it.
+VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
 
 MODEL_REPOS = {
     "tiny": "mlx-community/whisper-tiny-mlx",
@@ -158,6 +163,9 @@ def main():
                         help="transcribe this local file instead of downloading from YouTube")
     args = parser.parse_args()
 
+    if not VIDEO_ID_RE.fullmatch(args.video_id):
+        print(f"ERROR:INVALID_INPUT: not a YouTube video ID: {args.video_id!r} — pass the 11-character ID, not a URL")
+        sys.exit(1)
     repo = model_repo(args.model)
     lang = normalize_language(args.language)
     supplied_audio = args.audio_file.strip()
