@@ -10,6 +10,11 @@ it was reconstructed from.
 
 ## [Unreleased]
 
+- **A transcript is reused for 30 days (#179).** `fetch_transcript.py` keeps each
+  transcript it fetched for 30 days in `~/.cache/video-lens/transcripts/`, with the video's
+  track list. Summarising the video again, in any language that picks the same track, reads it
+  from there and asks YouTube for nothing, which also spares the caption requests YouTube
+  blocks an IP for. The output is the same, with today's date. Errors are never kept.
 - **Keep your reports where you want.** Set `VIDEO_LENS_DIR` to move the library (reports,
   gallery, Recommendations pages) out of `~/Downloads/video-lens`, for example into a notes
   vault. The report run, the gallery, sharing, Recommendations and `task dev` all follow it;

@@ -9,6 +9,10 @@ VIDEO_LENS_VENV points at a path that does not exist, so `reexec_if_needed` neve
 user's real venv (~/.local/share/video-lens/venv) and execs into its Python: that would replace
 the pytest process, and the run would exit with code 2 and no report. Tests of the venv itself
 (test_setup.py) set VIDEO_LENS_VENV to their own fake venv, which overrides this.
+
+XDG_CACHE_HOME points at a fresh folder per test, so no test reads or writes the user's caches
+(fetch_transcript.py's transcript cache would otherwise turn a real fetch into a cached one).
+Tests that need their own cache folder set it again, which overrides this.
 """
 import pytest
 
@@ -18,3 +22,4 @@ def _no_update_check(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("VIDEO_LENS_NO_UPDATE_CHECK", "1")
     monkeypatch.delenv("VIDEO_LENS_DIR", raising=False)
     monkeypatch.setenv("VIDEO_LENS_VENV", str(tmp_path_factory.getbasetemp() / "no-venv"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("xdg-cache")))
