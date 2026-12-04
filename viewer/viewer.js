@@ -613,7 +613,7 @@
       all("[data-theme-choice]", themeMenu).forEach(function (item) {
         item.setAttribute("aria-checked", String(item.getAttribute("data-theme-choice") === choice));
       });
-      themeBtn.setAttribute("aria-label", "Theme: " + choice.charAt(0).toUpperCase() + choice.slice(1));
+      themeBtn.setAttribute("aria-label", "Appearance: " + choice.charAt(0).toUpperCase() + choice.slice(1));
     }
     function setTheme(choice) {
       if (choice === "auto") root.removeAttribute("data-theme");

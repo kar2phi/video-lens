@@ -249,7 +249,7 @@ HALF_CIRCLE = '<path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>'
 @pytest.mark.parametrize("rel", ["viewer/shell.html", *bv.SHARED_PAGES])
 def test_theme_control_is_the_landings_menu(rel):
     text = (ROOT / rel).read_text()
-    assert HALF_CIRCLE in text and 'title="Theme [t]"' in text
+    assert HALF_CIRCLE in text and 'title="Appearance [t]"' in text
     assert 'id="theme-btn" aria-haspopup="menu"' in text and '<div class="menu" id="theme-menu" role="menu"' in text
     for choice in ("light", "dark", "auto"):
         assert f'data-theme-choice="{choice}"' in text, choice
