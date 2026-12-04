@@ -11,8 +11,8 @@ the pytest process, and the run would exit with code 2 and no report. Tests of t
 (test_setup.py) set VIDEO_LENS_VENV to their own fake venv, which overrides this.
 
 XDG_CACHE_HOME points at a fresh folder per test, so no test reads or writes the user's caches
-(fetch_transcript.py's transcript cache would otherwise turn a real fetch into a cached one).
-Tests that need their own cache folder set it again, which overrides this.
+(the metadata and language sidecars, payloads). Tests that need their own cache folder set it
+again, which overrides this.
 """
 import pytest
 
