@@ -386,6 +386,24 @@
       box.appendChild(a);
     });
 
+    // Show a key point: the Read tab, scrolled into view, flashed once (instant, no flash, with reduced motion).
+    function showKeyPoint(kp) {
+      var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      setTab("read");
+      kp.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
+      kp.classList.remove("flash");
+      void kp.offsetWidth;
+      kp.classList.add("flash");
+    }
+
+    // #kp-<n> in the address is the same as a click on that key point's number. Anything else does nothing.
+    function showHashedKeyPoint() {
+      var m = /^#kp-([1-9][0-9]*)$/.exec(location.hash);
+      var p = m ? points[parseInt(m[1], 10) - 1] : null;
+      if (p) showKeyPoint(p.li);
+    }
+    window.addEventListener("hashchange", showHashedKeyPoint);
+
     // One click handler for every time on the page.
     document.addEventListener("click", function (e) {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -395,12 +413,7 @@
       if (ref) {
         e.preventDefault();
         var kp = document.querySelector(ref.getAttribute("href"));
-        if (!kp) return;
-        setTab("read");
-        kp.scrollIntoView({ block: "start", behavior: "smooth" });
-        kp.classList.remove("flash");
-        void kp.offsetWidth;
-        kp.classList.add("flash");
+        if (kp) showKeyPoint(kp);
         return;
       }
       if (!player.available()) return; // no player: the links open YouTube
@@ -904,5 +917,7 @@
         default: return;
       }
     });
+
+    showHashedKeyPoint(); // last: the tabs and the layout are set up
   });
 })();
