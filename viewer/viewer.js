@@ -386,7 +386,7 @@
       box.appendChild(a);
     });
 
-    // Show a key point: the Read tab, scrolled into view, flashed once (instant, no flash, with reduced motion).
+    // Show a Key Point: the Read tab, scrolled into view, flashed once (instant, no flash, with reduced motion).
     function showKeyPoint(kp) {
       var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       setTab("read");
@@ -396,7 +396,7 @@
       kp.classList.add("flash");
     }
 
-    // #kp-<n> in the address is the same as a click on that key point's number. Anything else does nothing.
+    // #kp-<n> in the address is the same as a click on that Key Point's number. Anything else does nothing.
     function showHashedKeyPoint() {
       var m = /^#kp-([1-9][0-9]*)$/.exec(location.hash);
       var p = m ? points[parseInt(m[1], 10) - 1] : null;
@@ -553,12 +553,13 @@
         var b = e.target instanceof Element ? e.target.closest("[data-tab]") : null;
         if (b) setTab(b.getAttribute("data-tab"));
       });
-      if (window.ResizeObserver) {
-        new ResizeObserver(function () {
-          var sticky = getComputedStyle(stage).position === "sticky";
-          root.style.setProperty("--stage-h", (sticky ? stage.offsetHeight : 0) + "px");
-        }).observe(stage);
-      }
+      // Set at once, not only when the observer first reports: a #kp-<n> on load scrolls under it.
+      var setStageH = function () {
+        var sticky = getComputedStyle(stage).position === "sticky";
+        root.style.setProperty("--stage-h", (sticky ? stage.offsetHeight : 0) + "px");
+      };
+      setStageH();
+      if (window.ResizeObserver) new ResizeObserver(setStageH).observe(stage);
     }
 
     // ── Density: outline descriptions, key-point details ──
