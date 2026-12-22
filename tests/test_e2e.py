@@ -1986,7 +1986,7 @@ def test_skill_md_contract_matches_the_repo():
     allowed = re.search(r"^allowed-tools:\s*(.+)$", frontmatter, re.M).group(1).split()
     assert {"Bash", "Read", "Write"} <= set(allowed)
 
-    invoked = set(re.findall(r"SCRIPTS_DIR/([\w.]+)", skill))
+    invoked = set(re.findall(r"SCRIPTS_DIR/(\w+\.\w+)", skill))
     assert len(invoked) >= 4, invoked
     for name in invoked:
         assert (skill_dir / "scripts" / name).is_file(), name

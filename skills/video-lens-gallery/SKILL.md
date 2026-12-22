@@ -20,15 +20,16 @@ Manage and browse your saved video-lens reports.
 
 ## Step 1 — Locate skill scripts
 
-Find both `video-lens/scripts` and `video-lens-gallery/scripts` with the standard 8-agent discovery loop:
+Find `video-lens/scripts` and `video-lens-gallery/scripts`. If your harness told you this skill's base directory, substitute it for `BASE_DIR`; otherwise run the block as it is, and it searches the home folders, then the current project's:
 
 ```bash
-_sd=$(for d in ~/.agents ~/.claude ~/.copilot ~/.gemini ~/.cursor ~/.windsurf ~/.opencode ~/.codex; do
-  [ -d "$d/skills/video-lens/scripts" ] && echo "$d/skills/video-lens/scripts" && break
-done)
-_gd=$(for d in ~/.agents ~/.claude ~/.copilot ~/.gemini ~/.cursor ~/.windsurf ~/.opencode ~/.codex; do
-  [ -d "$d/skills/video-lens-gallery/scripts" ] && echo "$d/skills/video-lens-gallery/scripts" && break
-done)
+_find() {
+  [ -d "BASE_DIR/../$1/scripts" ] && echo "BASE_DIR/../$1/scripts" && return
+  for r in ~ "$PWD"; do for a in agents claude copilot gemini cursor windsurf opencode codex; do
+    d="$r/.$a/skills/$1/scripts"; [ -d "$d" ] && echo "$d" && return
+  done; done
+}
+_sd=$(_find video-lens); _gd=$(_find video-lens-gallery)
 [ -z "$_sd" ] && echo "video-lens skill not found — install it first: npx skills add kar2phi/video-lens" && exit 1
 [ -z "$_gd" ] && echo "video-lens-gallery skill not found — install it first: npx skills add kar2phi/video-lens" && exit 1
 echo "SCRIPTS_DIR: $_sd"; echo "GALLERY_DIR: $_gd"; echo "LIBRARY_DIR: $(python3 "$_sd/library.py")"
