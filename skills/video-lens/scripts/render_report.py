@@ -34,7 +34,7 @@ With --output-dir, the renderer derives the filename
 VIDEO_ID, and GENERATION_DATE. With --replace, a revision overwrites an existing
 report for the same video; it keeps that report's generation date and time.
 A report has 3–10 Key Points; --max-key-points N moves the upper limit when the user
-asked for more or fewer.
+asked for more or fewer. --schema prints the payload's keys and the Key Point limits.
 
 Discovers template.html via multi-agent path search.
 """
@@ -77,12 +77,23 @@ REQUIRED_NONEMPTY = (
     "VIDEO_ID", "VIDEO_TITLE",
 )
 
+# What Key Points take: the lint and the warnings use these, and --schema prints them (#87).
+KP_MIN, KP_MAX = 3, 10   # Key Points in a report; --max-key-points moves the upper limit
+KP_MARKUP = ("**bold**", "*italic*", "`code`")   # what inline() renders
+KP_NO_LINK = "shown without a time link"
+
+
+def _key_point_help() -> str:
+    return (f"KEY_POINTS count: {KP_MIN}–{KP_MAX} (--max-key-points N: up to {KP_COUNT[1]})\n"
+            f"KEY_POINTS markup: {', '.join(KP_MARKUP)}\n"
+            f"KEY_POINTS t: give every point the t of one OUTLINE entry; without one it is {KP_NO_LINK}")
+
 
 def _schema_help() -> str:
     return (
         "EXPECTED_KEYS=" + ",".join(sorted(EXPECTED_KEYS))
         + " REQUIRED_NONEMPTY=" + ",".join(REQUIRED_NONEMPTY)
-        + ' KEY_POINTS=[{"point","why","detail","t" (optional: an OUTLINE t)}] OUTLINE=[{"t" (seconds),"title","detail"}]'
+        + ' KEY_POINTS=[{"point","why","detail","t" (an OUTLINE t)}] OUTLINE=[{"t" (seconds),"title","detail"}]'
         + " GENERATION_DATE optional (YYYY-MM-DD; defaults to today with --output-dir)"
     )
 
@@ -766,7 +777,7 @@ def _v1_key_point(i: int, item: dict, starts: set, warnings: list) -> dict:
             point["t"] = t
         else:
             warnings.append(f"KEY_POINTS[{i}].t {item['t']!r} is not the t of an OUTLINE entry; "
-                            "the point is shown without its time link")
+                            + KP_NO_LINK)
     point["point"] = _as_markers(_item_text("KEY_POINTS", i, item, "point", required=True))
     point["why"] = _as_markers(_item_text("KEY_POINTS", i, item, "why"))
     point["detail"] = _as_markers(_item_text("KEY_POINTS", i, item, "detail"))
@@ -794,7 +805,6 @@ def items_to_v1(key: str, items: list, starts: set | None = None, warnings: list
     return out
 
 
-KP_MIN, KP_MAX = 3, 10   # Key Points in a report; --max-key-points moves the upper limit
 SHORT_TRANSCRIPT_WORDS = 800   # below this, Key Points need no detail
 LINT_MARKER = ".render-lint"   # in the payload's per-run directory: the lint has stopped once
 DURATION_RE = re.compile(r"(?:(\d+)h\s*)?(\d+)\s*m(?:in)?")
@@ -871,7 +881,7 @@ def key_points_without_t(data: dict) -> list[str]:
                if isinstance(item, dict) and item.get("t") in (None, "")]
     if not missing:
         return []
-    return [f"{', '.join(missing)} {'has' if len(missing) == 1 else 'have'} no t; shown without a time link"]
+    return [f"{', '.join(missing)} {'has' if len(missing) == 1 else 'have'} no t; {KP_NO_LINK}"]
 
 
 def lint_payload(data: dict, clean: dict, max_key_points: int = KP_MAX) -> list[str]:
@@ -1175,6 +1185,7 @@ def main():
 
     if args.schema:
         print(_schema_help())
+        print(_key_point_help())
         sys.exit(0)
 
     if args.path is None and args.output_dir is None and args.replace is None:

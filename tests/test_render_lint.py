@@ -3,6 +3,7 @@ payload that fails a check writes nothing and names each fix; the next render of
 same run only warns, so a run can never get stuck."""
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -245,3 +246,44 @@ def test_the_detail_rule_holds_for_long_or_unknown_transcripts(monkeypatch, tmp_
         sub.mkdir()
         r = render(sub, payload(KEY_POINTS=points(3, detail="")))
         assert r.returncode == 1 and "detail on 0 of 3" in r.stderr, content
+
+
+# ---------- --schema prints the limits the lint uses (#87) ----------
+
+def schema(*options):
+    r = subprocess.run([sys.executable, str(SCRIPT), "--schema", *options], capture_output=True, text=True, timeout=10)
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def test_schema_key_point_range_is_what_the_lint_takes(tmp_path):
+    low, high, top = map(int, re.search(r"KEY_POINTS count: (\d+)–(\d+) \(--max-key-points N: up to (\d+)\)", schema()).groups())
+    for n, ok in ((low - 1, False), (low, True), (high, True), (high + 1, False)):
+        sub = tmp_path / str(n)
+        sub.mkdir()
+        assert (render(sub, payload(KEY_POINTS=points(n))).returncode == 0) is ok, n
+    (tmp_path / "top").mkdir()
+    r = render(tmp_path / "top", payload(KEY_POINTS=points(top)), options=("--max-key-points", str(top)))
+    assert r.returncode == 0 and r.stderr == ""
+
+
+def test_schema_markup_is_what_key_points_render(tmp_path):
+    sys.path.insert(0, str(SCRIPT.parent))
+    import render_report
+    markup = re.search(r"KEY_POINTS markup: (.+)", schema()).group(1).split(", ")
+    html = [render_report.inline(m) for m in markup]
+    assert [re.fullmatch(r"<(\w+)>\w+</\1>", h).group(1) for h in html] == ["strong", "em", "code"]
+    # Everything inline() can produce is listed.
+    assert {t for t in render_report.ALLOWED_TAGS_BY_KEY["KEY_POINTS"]} - {"li", "a", "p"} == {"strong", "em", "code"}
+
+
+def test_schema_t_rule_matches_the_warning(tmp_path):
+    rule = re.search(r"KEY_POINTS t: (.+)", schema()).group(1)
+    assert "the t of one OUTLINE entry" in rule
+    kps = points(3)
+    del kps[0]["t"]
+    kps[1]["t"] = 7
+    r = render(tmp_path, payload(KEY_POINTS=kps))
+    assert r.returncode == 0
+    consequence = rule.split("without one it is ")[1]
+    assert r.stderr.count(consequence) == 2, r.stderr
