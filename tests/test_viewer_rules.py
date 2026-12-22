@@ -414,3 +414,18 @@ def test_a_cue_never_loads_or_mutes_the_player():
     assert "if (player.loaded()) player.seek(t);" in cue and "else startAt = t;" in cue
     assert "load(" not in cue and "mute" not in cue
     assert 'loadButton.addEventListener("click", function () { player.load(startAt || 0, true); });' in JS
+
+
+# ── The Key Point numbers in the Outline (#90) ──
+
+def test_a_key_point_number_is_named_for_screen_readers():
+    assert 'el("a", "kp-ref", String(p.n))' in JS   # the visible text stays the number
+    assert 'a.title = "Key Point " + p.n;' in JS
+    assert 'a.setAttribute("aria-label", a.title);' in JS
+
+
+def test_key_point_numbers_are_tappable_on_a_phone_and_leave_the_title_its_room():
+    narrow = CSS[CSS.index("@media (max-width: 800px) {"):]
+    narrow = narrow[:narrow.index("\n}")]
+    assert re.search(r"\.kp-ref \{ width: 1\.5rem; height: 1\.5rem; \}", narrow)   # 24 px, a miss starts the video
+    assert re.search(r"\.kp-refs \{ flex-wrap: wrap; [^}]*max-width: 4\.9rem; \}", narrow)

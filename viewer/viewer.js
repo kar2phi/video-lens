@@ -397,7 +397,8 @@
       }
       var a = el("a", "kp-ref", String(p.n));
       a.href = "#" + p.li.id;
-      a.title = "Key point " + p.n;
+      a.title = "Key Point " + p.n;
+      a.setAttribute("aria-label", a.title);
       box.appendChild(a);
     });
 

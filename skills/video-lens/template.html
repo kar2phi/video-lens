@@ -522,6 +522,9 @@ h1 {
   .outline { order: 3; flex: none; overflow: visible; border-top: 0; }
   .outline .sec-head { position: static; background: transparent; padding-inline: var(--pad); }
   .topics > li { padding-inline: var(--pad); }
+  /* Big enough to tap (a miss starts the video), three to a row so that the title keeps its room. */
+  .kp-ref { width: 1.5rem; height: 1.5rem; }
+  .kp-refs { flex-wrap: wrap; justify-content: flex-end; max-width: 4.9rem; }
   .doc { order: 4; }
   .player { max-height: none; }
   .tabs:not([hidden]) { display: flex; }
@@ -967,7 +970,8 @@ h1 {
       }
       var a = el("a", "kp-ref", String(p.n));
       a.href = "#" + p.li.id;
-      a.title = "Key point " + p.n;
+      a.title = "Key Point " + p.n;
+      a.setAttribute("aria-label", a.title);
       box.appendChild(a);
     });
 
