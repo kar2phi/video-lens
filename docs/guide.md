@@ -166,7 +166,8 @@ to let Raycast control that terminal (macOS Automation permission).
   cannot download audio. Some videos also need [Deno](https://deno.com) (`brew install deno`).
 - **Port 8765 is busy.** Reports are served from `http://localhost:8765`. When another program
   holds that port, the run stops with `ERROR:SERVE_PORT_BUSY` and names it; stop it and run
-  again. A server that video-lens started earlier for the same folder is taken over.
+  again. A server that video-lens started earlier for the same folder is taken over. The server
+  answers only as `localhost` or `127.0.0.1` on that port, so other web sites cannot read your library.
 - **The report opened as a file** (`file://…`), so the video does not play: YouTube's player
   needs a web address. The page shows the command that serves the folder
   (`python3 -m http.server 8765 --bind 127.0.0.1 --directory …`) with a Copy button, and

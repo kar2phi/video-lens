@@ -454,10 +454,12 @@ def _stop_served(tmp_path):
             pass
 
 
-def _stray_server(directory, port):
-    """A python http.server on `port` that serve_report.sh did not start (no PID file)."""
+def _stray_server(directory, port, protected=False):
+    """A server on `port` that serve_report.sh did not start (no PID file): a plain python
+    http.server, or library_server.py when `protected`."""
+    program = [str(SCRIPT_DIR / "library_server.py")] if protected else ["-m"]
     proc = subprocess.Popen(
-        [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1",
+        [sys.executable, *program, "http.server", str(port), "--bind", "127.0.0.1",
          "--directory", str(directory)],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
@@ -565,7 +567,7 @@ def test_serve_reuses_a_server_it_cannot_identify(tmp_path):
     out = tmp_path / "report.html"
     _render_sample(out)
     port = _free_port()
-    stray = _stray_server(tmp_path, port)
+    stray = _stray_server(tmp_path, port, protected=True)
     try:
         r = _serve(out, port, tmp_path, path_prefix=_hide_lsof(tmp_path))
         assert r.returncode == 0, f"serve_report failed:\n{r.stderr}"
