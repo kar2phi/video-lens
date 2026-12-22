@@ -333,3 +333,99 @@ def test_file_panels_serve_on_loopback_only():
         cmds = re.findall(r"python3 -m http\.server 8765[^<\"']*", text)
         assert cmds, name
         assert all("--bind 127.0.0.1" in c for c in cmds), (name, cmds)
+
+
+# ── Keyboard (#21) ──
+
+def test_shortcuts_ignore_caps_lock_and_shift_but_not_the_browsers_modifiers():
+    keys = _function_body(JS, 'document.addEventListener("keydown"')
+    assert "var k = e.key.length === 1 ? e.key.toLowerCase() : e.key;" in keys
+    assert "if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;" in keys
+
+
+def test_k_pauses_a_playing_or_buffering_player():
+    toggle = _function_body(JS, "toggle: function ()")
+    assert "state === 1 || state === 3" in toggle
+
+
+def test_tabs_name_their_panels_and_one_is_in_the_tab_order():
+    for name, selected in (("read", True), ("outline", False)):
+        tab = re.search(r'<button[^>]* id="tab-%s"[^>]*>' % name, SHELL).group(0)
+        assert 'role="tab"' in tab and 'aria-controls="%s"' % name in tab
+        assert 'aria-selected="%s"' % str(selected).lower() in tab
+        assert ('tabindex="-1"' in tab) is not selected
+    # #read is a plain box around <main>: a tabpanel role on <main> itself would drop the landmark.
+    assert '<div id="read">\n<main>' in SHELL and "</main>\n</div>" in SHELL
+
+
+def test_tab_keys_move_between_the_tabs_and_never_reach_the_player():
+    keys = _function_body(JS, 'tabs.addEventListener("keydown"')
+    for key in ("ArrowLeft", "ArrowRight", "Home", "End"):
+        assert '"%s"' % key in keys, key
+    assert "e.preventDefault()" in keys   # the page's own handler skips a prevented key
+    assert "e.metaKey || e.ctrlKey || e.altKey" in keys
+
+
+def test_panel_roles_exist_only_while_the_tabs_show():
+    panels = _function_body(JS, "var setPanels = function ()")
+    assert '"tabpanel"' in panels and '"tab-read"' in panels and '"tab-outline"' in panels
+    assert 'window.matchMedia("(max-width: 800px)")' in JS and "@media (max-width: 800px) {" in CSS
+
+
+# ── The player is YouTube's own: no second time display, no annotations (#20) ──
+
+def test_the_viewer_has_no_time_display_of_its_own():
+    assert 'id="clock"' not in SHELL and 'class="clock"' not in SHELL
+    assert '$("clock")' not in JS
+    assert not re.search(r"\.clock\b", CSS)
+
+
+def test_the_embed_hides_annotations_and_keeps_youtubes_controls():
+    src = _function_body(JS, "function embedSrc(")
+    assert "&iv_load_policy=3" in src
+    assert "controls=" not in src
+
+
+# ── #kp-<n>-play shows a Key Point and cues the video at its time (#247) ──
+
+def _hash_pattern():
+    return re.compile(re.search(r"var m = /(.+)/\.exec\(location\.hash\);", JS).group(1))
+
+
+@pytest.mark.parametrize("fragment,n,play", [("#kp-3-play", "3", True), ("#kp-12-play", "12", True), ("#kp-3", "3", False)])
+def test_key_point_fragments(fragment, n, play):
+    m = _hash_pattern().match(fragment)
+    assert m and m.group(1) == n and bool(m.group(2)) is play
+
+
+@pytest.mark.parametrize("fragment", ["#kp-0-play", "#kp-02-play", "#kp-x-play", "#kp-3-", "#kp-3-playx", "#kp-3&play", "#kp-play", "#t=3"])
+def test_other_fragments_do_nothing(fragment):
+    assert not _hash_pattern().match(fragment)
+
+
+def test_a_key_point_without_a_time_cues_nothing():
+    assert "cue: m[2] ? p.t : null" in _function_body(JS, "function hashedKeyPoint()")
+    assert JS.count("cue !== null) cue(") == 2   # on load and on hashchange
+
+
+def test_a_cue_never_loads_or_mutes_the_player():
+    """A click-to-load page contacts YouTube only after the click (ADR-0017)."""
+    cue = _function_body(JS, "function cue(t)")
+    assert "if (player.loaded()) player.seek(t);" in cue and "else startAt = t;" in cue
+    assert "load(" not in cue and "mute" not in cue
+    assert 'loadButton.addEventListener("click", function () { player.load(startAt || 0, true); });' in JS
+
+
+# ── The Key Point numbers in the Outline (#90) ──
+
+def test_a_key_point_number_is_named_for_screen_readers():
+    assert 'el("a", "kp-ref", String(p.n))' in JS   # the visible text stays the number
+    assert 'a.title = "Key Point " + p.n;' in JS
+    assert 'a.setAttribute("aria-label", a.title);' in JS
+
+
+def test_key_point_numbers_are_tappable_on_a_phone_and_leave_the_title_its_room():
+    narrow = CSS[CSS.index("@media (max-width: 800px) {"):]
+    narrow = narrow[:narrow.index("\n}")]
+    assert re.search(r"\.kp-ref \{ width: 1\.5rem; height: 1\.5rem; \}", narrow)   # 24 px, a miss starts the video
+    assert re.search(r"\.kp-refs \{ flex-wrap: wrap; [^}]*max-width: 4\.9rem; \}", narrow)

@@ -90,7 +90,7 @@
       tell("failed");
     }
     function embedSrc(start, autoplay) {
-      var src = "https://www.youtube-nocookie.com/embed/" + videoId + "?enablejsapi=1&rel=0&playsinline=1";
+      var src = "https://www.youtube-nocookie.com/embed/" + videoId + "?enablejsapi=1&rel=0&playsinline=1&iv_load_policy=3";
       if (/^https?:/.test(location.origin)) src += "&origin=" + encodeURIComponent(location.origin);
       if (autoplay) src += "&autoplay=1";
       if (start) src += "&start=" + Math.floor(start);
@@ -158,7 +158,8 @@
       shift: function (dt) { if (ready) api.seekTo(Math.max(0, api.getCurrentTime() + dt), true); },
       toggle: function () {
         if (!ready) return false;
-        if (api.getPlayerState() === 1) api.pauseVideo(); else api.playVideo();
+        var state = api.getPlayerState();
+        if (state === 1 || state === 3) api.pauseVideo(); else api.playVideo(); // 3: buffering, about to play
         return true;
       },
       time: function () { return ready && api.getCurrentTime ? api.getCurrentTime() : 0; },
@@ -214,6 +215,7 @@
     var started = false; // no section is "playing" until the video has run or a time was chosen
     var hold = null;     // a time just asked for; shown until the player reports it (or 5 s pass)
     var holdUntil = 0;
+    var startAt = null;  // where the player starts when it is loaded: a time cued before that
     var rate = parseFloat(read(KEYS.speed));
     if (RATES.indexOf(rate) < 0) rate = 1;
 
@@ -227,9 +229,21 @@
       // The player must be in view before it starts (YouTube: autoplay only when visible).
       if (!inView()) facade.scrollIntoView({ block: "start" });
       player.seek(t);
+      expect(t, Date.now() + 5000);
+    }
+    function cue(t) {
+      // A time from the address, not from a click here. A loaded player seeks and tries to play. One
+      // that is not loaded starts there once it is: at once with data-autoload, or on the reader's
+      // click. A cue never loads it: nothing comes from YouTube before that click (ADR-0017).
+      if (!player.available()) return;
+      if (player.loaded()) player.seek(t);
+      else startAt = t;
+      expect(t, Infinity); // the browser may block playback: the time stands until the video runs
+    }
+    function expect(t, until) {
       started = true;
       hold = t;
-      holdUntil = Date.now() + 5000;
+      holdUntil = until;
       setActive(indexAt(t));
       paint(t);
     }
@@ -309,8 +323,6 @@
       else if (bottom > outlineEl.scrollTop + outlineEl.clientHeight) outlineEl.scrollTop = bottom - outlineEl.clientHeight + 8;
     }
     function paint(t) {
-      var d = total();
-      $("clock").textContent = player.ready() ? clock(t) + " / " + clock(d) : (d ? clock(d) : "");
       segs.forEach(function (s, i) {
         var done = i < active;
         s.seg.classList.toggle("done", done);
@@ -331,7 +343,10 @@
     setInterval(tick, 400);
     player.onState(function (state) {
       if (state === "ready" && rate !== 1) player.rate(rate);
-      if (state === "playing") started = true;
+      if (state === "playing") {
+        started = true;
+        holdUntil = Math.min(holdUntil, Date.now() + 5000);
+      }
       if (state === "failed" || state === "embedonly") {
         if (timeline) timeline.remove();
         if (nowbar) nowbar.hidden = true;
@@ -382,7 +397,8 @@
       }
       var a = el("a", "kp-ref", String(p.n));
       a.href = "#" + p.li.id;
-      a.title = "Key point " + p.n;
+      a.title = "Key Point " + p.n;
+      a.setAttribute("aria-label", a.title);
       box.appendChild(a);
     });
 
@@ -396,13 +412,19 @@
       kp.classList.add("flash");
     }
 
-    // #kp-<n> in the address is the same as a click on that Key Point's number. Anything else does nothing.
-    function showHashedKeyPoint() {
-      var m = /^#kp-([1-9][0-9]*)$/.exec(location.hash);
+    // #kp-<n> in the address is the same as a click on that Key Point's number. #kp-<n>-play also
+    // cues the video at the Key Point's time, if it has one. Anything else does nothing.
+    function hashedKeyPoint() {
+      var m = /^#kp-([1-9][0-9]*)(-play)?$/.exec(location.hash);
       var p = m ? points[parseInt(m[1], 10) - 1] : null;
-      if (p) showKeyPoint(p.li);
+      return p ? { li: p.li, cue: m[2] ? p.t : null } : null;
     }
-    window.addEventListener("hashchange", showHashedKeyPoint);
+    window.addEventListener("hashchange", function () {
+      var asked = hashedKeyPoint();
+      if (!asked) return;
+      if (asked.cue !== null) cue(asked.cue);
+      showKeyPoint(asked.li);
+    });
 
     // One click handler for every time on the page.
     document.addEventListener("click", function (e) {
@@ -431,9 +453,11 @@
       go(t);
     });
 
+    var opened = hashedKeyPoint();
+    if (opened && opened.cue !== null) cue(opened.cue); // before the player loads, so that it loads at that time
     if (facade && player.available()) {
       var loadButton = facade.querySelector(".load");
-      if (loadButton) loadButton.addEventListener("click", function () { player.load(0, true); });
+      if (loadButton) loadButton.addEventListener("click", function () { player.load(startAt || 0, true); });
       if (facade.hasAttribute("data-autoload")) {
         var note = $("file-note");
         if (location.protocol === "file:" && note) {
@@ -458,7 +482,10 @@
             serveNote(command, host, here);
           }
         } else {
-          player.load(0, false);
+          // On a short narrow screen the player scrolls away with the page: cued there, but not
+          // started (YouTube: autoplay only when visible).
+          var scrollsAway = window.matchMedia("(max-width: 800px) and (max-height: 559px)").matches;
+          player.load(startAt || 0, startAt !== null && !scrollsAway);
         }
       }
     }
@@ -539,7 +566,9 @@
       if (!tabs || root.getAttribute("data-tab") === name) return;
       root.setAttribute("data-tab", name);
       all("[data-tab]", tabs).forEach(function (b) {
-        b.setAttribute("aria-selected", b.getAttribute("data-tab") === name ? "true" : "false");
+        var on = b.getAttribute("data-tab") === name;
+        b.setAttribute("aria-selected", on ? "true" : "false");
+        b.tabIndex = on ? 0 : -1;
       });
       // If the reader has scrolled into a tab, start the other one at its top, under the player.
       if (getComputedStyle(tabs).display === "none") return;
@@ -553,6 +582,32 @@
         var b = e.target instanceof Element ? e.target.closest("[data-tab]") : null;
         if (b) setTab(b.getAttribute("data-tab"));
       });
+      tabs.addEventListener("keydown", function (e) {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        var items = all("[data-tab]", tabs);
+        var at = items.indexOf(e.target);
+        if (at < 0) return;
+        if (e.key === "ArrowLeft") at += items.length - 1;
+        else if (e.key === "ArrowRight") at += 1;
+        else if (e.key === "Home") at = 0;
+        else if (e.key === "End") at = items.length - 1;
+        else return;
+        e.preventDefault(); // the arrows move between the tabs here, not in the video
+        var next = items[at % items.length];
+        setTab(next.getAttribute("data-tab"));
+        next.focus();
+      });
+      // The panes are tab panels only while the tabs show; side by side they are plain sections.
+      var stacked = window.matchMedia("(max-width: 800px)");
+      var setPanels = function () {
+        [[$("read"), "tab-read", null], [outlineEl, "tab-outline", "outline-h"]].forEach(function (panel) {
+          var label = stacked.matches ? panel[1] : panel[2];
+          if (stacked.matches) panel[0].setAttribute("role", "tabpanel"); else panel[0].removeAttribute("role");
+          if (label) panel[0].setAttribute("aria-labelledby", label); else panel[0].removeAttribute("aria-labelledby");
+        });
+      };
+      setPanels();
+      if (stacked.addEventListener) stacked.addEventListener("change", setPanels);
       // Set at once, not only when the observer first reports: a #kp-<n> on load scrolls under it.
       var setStageH = function () {
         var sticky = getComputedStyle(stage).position === "sticky";
@@ -882,7 +937,7 @@
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       var target = e.target instanceof Element ? e.target : null;
       if (target && target.closest("input, textarea, select, [contenteditable]")) return;
-      var k = e.key;
+      var k = e.key.length === 1 ? e.key.toLowerCase() : e.key; // Caps Lock and Shift change nothing
       if (help && help.open) {
         if (k === "?") { e.preventDefault(); help.close(); }
         return;
@@ -919,6 +974,6 @@
       }
     });
 
-    showHashedKeyPoint(); // last: the tabs and the layout are set up
+    if (opened) showKeyPoint(opened.li); // last: the tabs and the layout are set up
   });
 })();
