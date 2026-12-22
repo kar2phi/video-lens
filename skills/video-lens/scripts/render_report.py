@@ -1166,6 +1166,8 @@ def main():
         data = json.loads(raw)
     except json.JSONDecodeError as e:
         reject(f"ERROR:RENDER_INVALID_JSON {e}")
+    if not isinstance(data, dict):
+        reject(f"ERROR:RENDER_PAYLOAD_INVALID the payload is a JSON {type(data).__name__}, not an object. " + _schema_help())
 
     problems: list[str] = []
 

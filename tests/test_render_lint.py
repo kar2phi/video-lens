@@ -150,3 +150,14 @@ def test_any_earlier_rejection_uses_up_the_one_stop(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPT), "--payload-file", str(bad_json / "payload.json"),
                         "--output-dir", str(tmp_path / "json" / "reports")], capture_output=True, text=True)
     assert r.returncode == 1 and (bad_json / ".render-lint").exists()
+
+
+def test_a_payload_that_is_not_an_object_is_rejected_like_any_other(tmp_path):
+    """#54: valid JSON that is no object used to end in a traceback."""
+    for i, data in enumerate(([], "x", None, 3)):
+        sub = tmp_path / str(i)
+        sub.mkdir()
+        r = render(sub, data)
+        assert r.returncode == 1
+        assert r.stderr.startswith("ERROR:RENDER_PAYLOAD_INVALID ") and "Traceback" not in r.stderr
+        assert (sub / "payload-x" / ".render-lint").exists()

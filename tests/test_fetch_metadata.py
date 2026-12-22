@@ -1,10 +1,13 @@
-"""fetch_metadata cuts a long video description at a line break, never mid-line. No network."""
+"""fetch_metadata: a long description is cut at a line break, never mid-line, and its links end
+where the URL does. No network."""
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "video-lens" / "scripts"))
 
-from fetch_metadata import DESC_LIMIT, _clip_description  # noqa: E402
+from fetch_metadata import DESC_LIMIT, _clip_description, _linkify  # noqa: E402
 
 CHAPTERS = "\n".join(f"{m // 60}:{m % 60:02d} Chapter number {m} of a long made-up talk" for m in range(200))
 
@@ -64,3 +67,23 @@ def test_one_long_line_is_cut_at_a_space():
 def test_one_long_line_without_spaces_is_cut_at_the_limit():
     out = _clip_description("z" * (DESC_LIMIT + 50))
     assert out == "z" * DESC_LIMIT + " …"
+
+
+@pytest.mark.parametrize("line, url, after", [
+    ("Slides (https://example.com/slides).", "https://example.com/slides", ")."),
+    ("https://example.com/a, then more", "https://example.com/a", ", then more"),
+    ("Really https://example.com/a?b=1!?", "https://example.com/a?b=1", "!?"),
+    ("https://en.wikipedia.org/wiki/Garden_(disambiguation)", "https://en.wikipedia.org/wiki/Garden_(disambiguation)", ""),
+    ("(https://en.wikipedia.org/wiki/Garden_(disambiguation)).",
+     "https://en.wikipedia.org/wiki/Garden_(disambiguation)", ")."),
+    ("[https://example.com/x]", "https://example.com/x", "]"),
+    ("https://example.com/x/", "https://example.com/x/", ""),
+])
+def test_a_link_leaves_out_the_punctuation_after_the_url(line, url, after):
+    out = _linkify(line)
+    assert f'<a href="{url}" ' in out
+    assert out.split("</a>", 1)[1] == after
+
+
+def test_a_scheme_with_nothing_but_punctuation_is_not_a_link():
+    assert _linkify("https://... and more") == "https://... and more"

@@ -25,7 +25,7 @@ from venv_env import ytdlp_path  # noqa: E402
 
 # The version of what this script prints (stdout and exit codes). Bump it when that output
 # changes, and only then: a refactor that prints the same keeps the number.
-OUTPUT_FORMAT = 1
+OUTPUT_FORMAT = 2
 
 _SETUP = pathlib.Path(__file__).resolve().parent / "setup.py"
 YTDLP_MISSING_MSG = (f"ERROR:YTDLP_MISSING: yt-dlp not installed — run: python3 \"{_SETUP}\" yt-dlp"
@@ -56,17 +56,34 @@ def _clip_description(text, limit=DESC_LIMIT):
     return (head[:cut] if cut >= floor else text[:limit]).rstrip() + " \u2026"
 
 
+URL_RE = re.compile(r"https?://\S+")
+
+
+def _trim_url(url):
+    """The URL without the sentence's punctuation after it: `).`, `,`. A closing bracket stays
+    when it closes one inside the URL (…/wiki/Garden_(disambiguation))."""
+    while url:
+        last = url[-1]
+        opening = {")": "(", "]": "[", "}": "{"}.get(last)
+        if last not in ".,;:!?'\"…»”’。、，！？；：" and not (opening and url.count(last) > url.count(opening)):
+            break
+        url = url[:-1]
+    return url
+
+
 def _linkify(line):
     parts = []
     last = 0
-    for m in re.finditer(r"https?://\S+", line):
+    for m in URL_RE.finditer(line):
+        url = _trim_url(m.group())
+        if url.endswith("//"):   # a bare "https://...": nothing to link to
+            continue
         parts.append(html.escape(line[last:m.start()]))
-        url = m.group()
         parts.append(
             f'<a href="{html.escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">'
             f"{html.escape(url)}</a>"
         )
-        last = m.end()
+        last = m.start() + len(url)
     parts.append(html.escape(line[last:]))
     return "".join(parts)
 

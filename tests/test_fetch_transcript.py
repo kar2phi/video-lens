@@ -49,8 +49,27 @@ def test_default_pick_skips_an_auto_dub_listed_first():
     assert pick(AUTO_DUB) == ("de", True, None)
 
 
-def test_default_pick_is_the_first_track_when_nothing_is_dubbed():
-    assert pick(MANUAL)[:2] == ("en", False)
+def test_default_pick_follows_the_audio_not_the_first_manual_track():
+    """#54: the generated track is in the audio's language; its manual version is better text."""
+    assert pick(MANUAL) == ("de", False, None)
+    assert pick([Track("en", generated=False), Track("de")]) == ("de", True, None)
+
+
+def test_default_pick_matches_the_manual_track_by_primary_subtag():
+    assert pick([Track("en", generated=False), Track("de-AT", generated=False), Track("de")]) == ("de-AT", False, None)
+    assert pick([Track("en-GB", generated=False), Track("en", generated=False), Track("en")])[0] == "en"
+
+
+def test_an_auto_dub_does_not_reveal_the_audio_language():
+    assert pick([Track("en", generated=False), Track("de", generated=False), Track("fr-FR", DUB)]) == ("en", False, None)
+
+
+def test_default_pick_is_the_first_track_without_a_generated_one():
+    assert pick([Track("en", generated=False), Track("de", generated=False)]) == ("en", False, None)
+
+
+def test_an_unavailable_language_falls_back_to_the_audio_language():
+    assert pick(MANUAL, "ja")[:2] == ("de", False)
 
 
 def test_a_requested_language_matches_its_region_subtag_without_a_warning():

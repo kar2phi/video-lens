@@ -24,7 +24,7 @@ from venv_env import reexec_if_needed  # noqa: E402
 
 # The version of what this script prints (stdout and exit codes). Bump it when that output
 # changes, and only then: a refactor that prints the same keeps the number.
-OUTPUT_FORMAT = 1
+OUTPUT_FORMAT = 2
 
 
 def _json_str(raw):
@@ -128,23 +128,39 @@ def _script_subtag(code):
     return next((p for p in code.split("-")[1:] if len(p) == 4 and p.isalpha()), "")
 
 
+def _primary(code):
+    return code.lower().split("-")[0]
+
+
+def _default_track(tracks):
+    """The track in the video's original language (#54). YouTube generates captions from the
+    audio, so the generated track that is no dub names that language; a manual track in it has
+    the better text. Without such a track, the first one."""
+    spoken = next((t for t in tracks if t.is_generated and not _is_dub(t)), None)
+    if spoken is None:
+        return tracks[0]
+    manual = [t for t in tracks if not t.is_generated and _primary(t.language_code) == _primary(spoken.language_code)]
+    return min(manual, key=lambda t: t.language_code != spoken.language_code, default=spoken)
+
+
 def pick_transcript(tlist, lang_pref):
-    """Return (transcript, LANG_WARN line or None). Originals rank before auto-dubs; a
-    requested language matches exactly first, then by primary subtag (de ↔ de-DE).
+    """Return (transcript, LANG_WARN line or None). Without a requested language, or when it is
+    not available, the track in the video's original language (_default_track). Originals rank
+    before auto-dubs; a requested language matches exactly first, then by primary subtag (de ↔ de-DE).
     A track in another script (zh-Hans ↔ zh-Hant) is used only when nothing closer
     exists, and with a warning."""
     tracks = sorted(tlist, key=_is_dub)   # stable: keeps manual-before-generated order
     if not lang_pref:
-        return tracks[0], None
+        return _default_track(tracks), None
     want = lang_pref.lower()
     script = _script_subtag(want)
-    related = [t for t in tracks if t.language_code.lower().split("-")[0] == want.split("-")[0]]
+    related = [t for t in tracks if _primary(t.language_code) == _primary(want)]
     for same in (lambda code: code == want,
                  lambda code: not script or _script_subtag(code) in ("", script)):
         for t in related:
             if same(t.language_code.lower()):
                 return t, None
-    fallback = related[0] if related else tracks[0]
+    fallback = related[0] if related else _default_track(tracks)
     return fallback, f'LANG_WARN: Requested language "{lang_pref}" not available; using {fallback.language_code}'
 
 
