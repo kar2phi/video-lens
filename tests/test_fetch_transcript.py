@@ -131,8 +131,11 @@ def test_error_codes(exc, code):
     assert fetch_transcript.error_code(exc) == code
 
 
+PAGE = '<title>T - YouTube</title><script>var x = {"channelName":"C"};</script>'
+
+
 def run_main(monkeypatch, capsys, tracks, *args):
-    monkeypatch.setattr(fetch_transcript, "_fetch_html_metadata", lambda v: ("T", "C", "", "", ""))
+    monkeypatch.setattr(fetch_transcript, "_fetch_watch_page", lambda v: PAGE)
     monkeypatch.setattr(fetch_transcript, "list_transcripts", lambda v: tracks)
     monkeypatch.setattr(sys, "argv", ["fetch_transcript.py", "vid", *args])
     try:
@@ -165,7 +168,7 @@ def test_a_successful_fetch_prints_headers_then_timestamped_lines(monkeypatch, c
 def test_a_list_failure_keeps_its_mapped_code(monkeypatch, capsys):
     def blocked(v):
         raise TranscriptsDisabled(v)
-    monkeypatch.setattr(fetch_transcript, "_fetch_html_metadata", lambda v: ("", "", "", "", ""))
+    monkeypatch.setattr(fetch_transcript, "_fetch_watch_page", lambda v: "")
     monkeypatch.setattr(fetch_transcript, "list_transcripts", blocked)
     monkeypatch.setattr(sys, "argv", ["fetch_transcript.py", "vid"])
     with pytest.raises(SystemExit):
@@ -175,7 +178,7 @@ def test_a_list_failure_keeps_its_mapped_code(monkeypatch, capsys):
 
 def _run_id(monkeypatch, capsys, tmp_path, tracks, *args):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
-    monkeypatch.setattr(fetch_transcript, "_fetch_html_metadata", lambda v: ("T", "C", "", "", ""))
+    monkeypatch.setattr(fetch_transcript, "_fetch_watch_page", lambda v: PAGE)
     monkeypatch.setattr(fetch_transcript, "list_transcripts", lambda v: tracks)
     monkeypatch.setattr(sys, "argv", ["fetch_transcript.py", "bjdBVZa66oU", *args])
     try:
@@ -199,3 +202,60 @@ def test_a_failed_fetch_leaves_no_language_record(monkeypatch, capsys, tmp_path)
     _run_id(monkeypatch, capsys, tmp_path, MANUAL, "de")
     status, record = _run_id(monkeypatch, capsys, tmp_path, [Track("en", fetch_error=IpBlocked("vid"))])
     assert status == 1 and not record.exists()
+
+
+# ---------- live streams (#16) ----------
+
+def watch_page(details=None, status="OK", broadcast=None):
+    """The parts of a watch page's player response that say whether a stream is over."""
+    response = {"playabilityStatus": {"status": status},
+                "videoDetails": {"videoId": "vid", "shortDescription": 'says "isLive":true', **(details or {})},
+                "microformat": {"playerMicroformatRenderer": {"liveBroadcastDetails": broadcast} if broadcast else {}}}
+    # A related video that is live now must not count.
+    related = {"related": [{"videoId": "other", "isLive": True, "isLiveNow": True, "isUpcoming": True}]}
+    return (f"{PAGE}<script>var ytInitialPlayerResponse = {json.dumps(response)};</script>"
+            f"<script>var ytInitialData = {json.dumps(related)};</script>")
+
+
+LIVE = watch_page({"isLive": True, "isLiveContent": True}, broadcast={"isLiveNow": True})
+UPCOMING = watch_page({"isUpcoming": True, "isLiveContent": True}, "LIVE_STREAM_OFFLINE", {"isLiveNow": False})
+FINISHED = watch_page({"isLiveContent": True}, broadcast={"isLiveNow": False, "endTimestamp": "2026-01-02T10:00:00+00:00"})
+# Right after the end YouTube can still say "offline" while it processes the recording.
+PROCESSING = watch_page({"isLiveContent": True}, "LIVE_STREAM_OFFLINE",
+                        {"isLiveNow": False, "endTimestamp": "2026-01-02T10:00:00+00:00"})
+
+
+@pytest.mark.parametrize("page, status", [
+    (LIVE, "live"), (UPCOMING, "upcoming"), (FINISHED, ""), (PROCESSING, ""), (watch_page(), ""), (PAGE, ""), ("", ""),
+    ('{"videoDetails":{"isLive":', ""), ('{"videoDetails":[],"liveBroadcastDetails":3}', ""),
+])
+def test_live_status_comes_from_this_video_only(page, status):
+    assert fetch_transcript.live_status(page) == status
+
+
+@pytest.mark.parametrize("page, words", [(LIVE, "live now"), (UPCOMING, "not started yet")])
+def test_a_stream_that_is_not_over_stops_before_the_captions(monkeypatch, capsys, page, words):
+    def no_list(v):
+        raise AssertionError("the captions were requested")
+    monkeypatch.setattr(fetch_transcript, "_fetch_watch_page", lambda v: page)
+    monkeypatch.setattr(fetch_transcript, "list_transcripts", no_list)
+    monkeypatch.setattr(sys, "argv", ["fetch_transcript.py", "vid"])
+    with pytest.raises(SystemExit) as exc:
+        fetch_transcript.main()
+    out = capsys.readouterr().out
+    assert exc.value.code == 1
+    assert out.startswith("ERROR:LIVE_STREAM: ") and words in out and len(out.splitlines()) == 1
+
+
+def test_a_finished_stream_with_captions_still_works(monkeypatch, capsys):
+    monkeypatch.setattr(fetch_transcript, "list_transcripts", lambda v: [Track("en")])
+    monkeypatch.setattr(fetch_transcript, "_fetch_watch_page", lambda v: FINISHED)
+    monkeypatch.setattr(sys, "argv", ["fetch_transcript.py", "vid"])
+    fetch_transcript.main()
+    assert "[0:00] hallo 0" in capsys.readouterr().out
+
+
+def test_skill_md_stops_on_a_live_stream():
+    skill = (REPO_ROOT / "skills" / "video-lens" / "SKILL.md").read_text(encoding="utf-8")
+    row = next(line for line in skill.splitlines() if line.startswith("|") and "`ERROR:LIVE_STREAM`" in line)
+    assert "stop" in row and "Do not offer" in row

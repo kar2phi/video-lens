@@ -129,7 +129,9 @@ METADATA_DIR = (
 )
 DATA_T_RE = re.compile(r"^\d{1,6}$")
 ALLOWED_OUTPUT_ROOT = library_dir() / "reports"
-YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com"}
+# The same hosts as preflight.py: VIDEO_URL is the URL the user gave.
+YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+                 "youtube-nocookie.com", "www.youtube-nocookie.com"}
 YOUTUBE_SHORT_HOSTS = {"youtu.be", "www.youtu.be"}
 
 AGENT_DIRS = ("agents", "claude", "copilot", "gemini", "cursor", "windsurf", "opencode", "codex")

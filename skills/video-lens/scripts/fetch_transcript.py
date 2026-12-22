@@ -35,14 +35,54 @@ def _json_str(raw):
         return raw
 
 
-def _fetch_html_metadata(video_id):
+def _fetch_watch_page(video_id):
+    """The watch page's HTML, or "" when it cannot be fetched."""
     try:
         req = urllib.request.Request(
             f"https://www.youtube.com/watch?v={video_id}",
             headers={"User-Agent": "Mozilla/5.0"},
         )
-        html = urllib.request.urlopen(req, timeout=10).read().decode("utf-8", errors="ignore")
+        return urllib.request.urlopen(req, timeout=10).read().decode("utf-8", errors="ignore")
+    except Exception:
+        return ""
 
+
+def _page_object(html, key):
+    """The first JSON object under `key` in the page's scripts, or {}. The player response of
+    the video itself comes before the related videos."""
+    m = re.search(rf'"{key}"\s*:\s*(?=\{{)', html)
+    try:
+        return json.JSONDecoder().raw_decode(html, m.end())[0] if m else {}
+    except ValueError:
+        return {}
+
+
+def live_status(html):
+    """"live" while the video is streaming, "upcoming" before it starts, else "" (a normal
+    video, a finished stream, or a page that does not say) (#16)."""
+    details = _page_object(html, "videoDetails")
+    broadcast = _page_object(html, "liveBroadcastDetails")
+    if broadcast.get("endTimestamp"):
+        return ""
+    if details.get("isLive") is True or broadcast.get("isLiveNow") is True:
+        return "live"
+    offline = _page_object(html, "playabilityStatus").get("status") == "LIVE_STREAM_OFFLINE"
+    return "upcoming" if offline or details.get("isUpcoming") is True else ""
+
+
+LIVE_MESSAGES = {
+    "live": "this video is live now, so there is no complete transcript yet",
+    "upcoming": "this live stream or premiere has not started yet",
+}
+
+
+def _fetch_html_metadata(video_id):
+    return _html_metadata(_fetch_watch_page(video_id))
+
+
+def _html_metadata(html):
+    """(title, channel, published, views, duration) from the watch page; blank where unknown."""
+    try:
         m = re.search(r"<title>([^<]+)</title>", html)
         # The <title> element carries HTML entities ("Rock &amp; Roll"); the renderer
         # escapes again downstream, so decode here or the entity reaches the <h1> verbatim.
@@ -213,11 +253,17 @@ def main():
               f" run: python3 \"{setup}\" transcript-api")
         sys.exit(1)
 
-    title, channel, published, views, duration = _fetch_html_metadata(video_id)
+    page = _fetch_watch_page(video_id)
+    title, channel, published, views, duration = _html_metadata(page)
     if not title:
         title = f"YouTube video {video_id}"
 
     forget_language(video_id)   # a failed fetch must not leave an older run's language behind
+    live = live_status(page)
+    if live:
+        print(f"ERROR:LIVE_STREAM: {LIVE_MESSAGES[live]}. Try again once it has ended and"
+              " YouTube has captions for the recording.")
+        sys.exit(1)
     # The list call can succeed while the download is blocked, so both share one error map.
     try:
         transcript_obj, lang_warn = pick_transcript(list_transcripts(video_id), lang_pref)

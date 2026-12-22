@@ -5,7 +5,8 @@ start epoch, machine capabilities.
 Usage: python3 preflight.py URL_OR_ID [REQUEST]
 
 URL_OR_ID may be:
-- A YouTube URL (watch / youtu.be / embed / live)
+- A YouTube URL (watch / youtu.be / embed / live; also on music.youtube.com and
+  youtube-nocookie.com, and one video opened from a playlist)
 - A bare 11-character video ID
 - Either of those followed by the user's request in a single argv
   ("dQw4w9WgXcQ es", "https://youtu.be/… in Spanish, focus on pricing")
@@ -15,12 +16,14 @@ the language itself ("Spanish", "español") next to a cue ("in Spanish", "German
 subtitles") or alone in its clause, or a code ("es", "pt-BR") given alone or with
 filler words ("in es", "de subtitles"). A name inside the topic ("the German
 economy") is not a language request. Words other than the language and filler
-make the whole request an EXTRA_REQUEST.
+make the whole request an EXTRA_REQUEST. Links to other videos in it are listed as
+MORE_VIDEOS; a run covers one video.
 
 Stdout on success (lines that apply only):
     VIDEO_ID: <11 chars>
     LANG_CODE: <code or empty>
     EXTRA_REQUEST: <the request verbatim>   # when it asks for more than a language
+    MORE_VIDEOS: <id>, <id>      # other videos linked in the input; this run leaves them out
     SETUP_NEEDED: transcript-api[, yt-dlp]   # youtube-transcript-api is in neither this Python
                                  # nor the venv; yt-dlp is listed when it is missing too
     LIBRARY_OUTDATED: youtube-transcript-api <found> (known good: <version>)
@@ -124,8 +127,12 @@ LANGUAGE_CUES = {
 CLAUSE_SPLIT_RE = re.compile(r"[,;:.!?()/]+")
 REQUEST_WORD_RE = re.compile(r"[^\W_]+(?:-[^\W_]+)*")
 LANG_CODE_RE = re.compile(r"^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$")
-YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com"}
+YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+                 "youtube-nocookie.com", "www.youtube-nocookie.com"}
 YOUTUBE_SHORT_HOSTS = {"youtu.be", "www.youtu.be"}
+# Paths of /embed/ players for a playlist or a channel's stream: 11 characters, but no video ID.
+EMBED_PLAYERS = {"videoseries", "live_stream"}
+VIDEO_LINK_RE = re.compile(r"(?:https?://)?(?:[\w-]+\.)*(?:youtube(?:-nocookie)?\.com|youtu\.be)/[^\s<>\"']+", re.I)
 
 
 def extract_video_id(raw: str) -> tuple[str, str | None]:
@@ -150,14 +157,35 @@ def extract_video_id(raw: str) -> tuple[str, str | None]:
         elif parsed.path.startswith("/embed/") or parsed.path.startswith("/live/"):
             parts = parsed.path.strip("/").split("/", 2)
             candidate = parts[1] if len(parts) >= 2 else ""
+            if candidate in EMBED_PLAYERS:
+                candidate = ""
         else:
-            return "", "INVALID_INPUT"
+            candidate = ""
+        if not candidate and parse_qs(parsed.query).get("list"):
+            return "", "PLAYLIST"
     else:
         return "", "INVALID_INPUT"
 
     if VIDEO_ID_RE.fullmatch(candidate):
         return candidate, None
     return "", "INVALID_INPUT"
+
+
+def split_other_videos(request: str, video_id: str) -> tuple[str, list[str]]:
+    """The request without its links to videos, and the IDs of those other than `video_id`.
+    Only links count: an 11-letter word ("programming") looks like a bare ID."""
+    others: list[str] = []
+
+    def take(match):
+        link = match.group().rstrip(".,;:!?)]}")
+        found, err = extract_video_id(link)
+        if err:
+            return match.group()
+        if found != video_id and found not in others:
+            others.append(found)
+        return " " + match.group()[len(link):]
+
+    return VIDEO_LINK_RE.sub(take, request), others
 
 
 def _requested_language_name(text: str) -> str | None:
@@ -368,19 +396,25 @@ def main() -> int:
 
     raw = args.url_or_id.strip()
     request = args.request
-    if " " in raw and not request:
-        first, _, rest = raw.partition(" ")
-        raw, request = first, rest.strip()
+    if not request:
+        raw, request = (raw.split(None, 1) + ["", ""])[:2]
+    raw = raw.rstrip(",;")   # "<url>, <url>"
 
     video_id, err = extract_video_id(raw)
     if err == "SHORTS_NOT_SUPPORTED":
         print(f"ERROR:SHORTS_NOT_SUPPORTED {raw}", file=sys.stderr)
         return 1
+    if err == "PLAYLIST":
+        print(f"ERROR:INVALID_INPUT {raw} is a playlist; paste the link of one video from it", file=sys.stderr)
+        return 1
     if err:
         print(f"ERROR:INVALID_INPUT could not extract video id from {raw!r}", file=sys.stderr)
         return 1
 
-    lang_code, extra_request = parse_request(request)
+    own_words, more_videos = split_other_videos(request, video_id)
+    lang_code, extra_request = parse_request(own_words)
+    if extra_request:
+        extra_request = " ".join(request.split())   # verbatim, links included
     start_epoch = int(time.time())
     dup = find_duplicate(video_id)
 
@@ -404,6 +438,8 @@ def main() -> int:
     print(f"LANG_CODE: {lang_code}")
     if extra_request:
         print(f"EXTRA_REQUEST: {extra_request}")
+    if more_videos:
+        print(f"MORE_VIDEOS: {', '.join(more_videos)}")
     setup_needed, outdated = setup_status()
     if setup_needed:
         print(f"SETUP_NEEDED: {', '.join(setup_needed)}")
