@@ -96,6 +96,9 @@ ID plus a hashed IP address are used to limit abuse. What is uploaded is the sum
 date, language), never the transcript or the video description. The shared page shows the
 video's title and channel as YouTube gives them, and counts its visitors and page loads.
 
+If you change a report after sharing it, its link keeps showing the old version until you say
+"share" again.
+
 Say "unshare" to revoke the link, "which reports are shared" to list your links with their
 visitors and page loads, and "stop offering links" to drop the closing "Want a shareable link?" line. The key that
 revokes a link stays on your machine (`~/.local/share/video-lens/share/`); without it, a link

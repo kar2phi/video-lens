@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import http.client
 import json
 import os
@@ -378,6 +379,29 @@ def _stat(path: Path) -> tuple[float | None, int | None]:
         return None, None
 
 
+def _payload_sha(path: Path) -> str | None:
+    """The service's hash of this report's payload (its `sha`), or None when it cannot be shared."""
+    try:
+        payload = validate_payload(read_payload(path))
+    except (ShareError, SchemaError):
+        return None
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def note_outdated(path: str) -> None:
+    """For the renderer, after it wrote `path`: say when a live link still shows other content
+    (#13). It knows only the registry, sends nothing and never fails the render."""
+    try:
+        source = os.path.realpath(path)
+        share = next((s for s in load_registry() if s.get("source") == source), None)
+        if (share and not share.get("dead") and isinstance(share.get("url"), str)
+                and share.get("payload_sha") != _payload_sha(Path(source))):
+            out(f"SHARE_OUTDATED: {share['url']} still shows the old version of this report")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 # ── commands ─────────────────────────────────────────────────────────────────
 
 def out(line: str) -> None:
@@ -411,6 +435,8 @@ def cmd_report(args) -> int:
     if existing and not args.new_link:
         resp = request("PUT", f"{base}/api/v1/shares/{existing['id']}", body,
                        key=existing.get("manageKey"), install=install)
+        if resp.body.get("error") in ("auth", "removed"):
+            _mark_dead({existing["id"]})
         raise_for(resp, base)
         entry = existing
         entry.update(url=resp.body.get("url") or entry.get("url"), payload_sha=resp.body.get("sha"),
@@ -440,6 +466,15 @@ def cmd_report(args) -> int:
 def _forget_share(share_id: str) -> None:
     with registry_update() as shares:
         shares[:] = [s for s in shares if s["id"] != share_id]
+
+
+def _mark_dead(ids: set) -> None:
+    """Remember links the service no longer serves; their entries stay until the user revokes them."""
+    if any(s["id"] in ids and not s.get("dead") for s in load_registry()):
+        with registry_update() as shares:
+            for s in shares:
+                if s["id"] in ids:
+                    s["dead"] = True
 
 
 def _delete_quietly(base: str, share: dict) -> None:
@@ -491,6 +526,7 @@ def cmd_list(args) -> int:
         rows.append({"id": s["id"], "url": s.get("url", ""), "visitors": count("visitors"), "loads": count("loads"),
                      "updated": _day(info.get("updated") or s.get("updated")), "state": state,
                      "reason": info.get("reason"), "title": s.get("title", ""), "source": s.get("source", "")})
+    _mark_dead({r["id"] for r in rows if r["state"] == "gone" or r["state"].startswith("removed:")})
     for r in rows:
         title = " ".join(str(r["title"]).split())
         out(f"SHARE: {r['id']} {r['visitors']} {r['loads']} {r['updated']} {r['state']} {title}")

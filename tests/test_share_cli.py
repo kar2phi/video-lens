@@ -383,6 +383,74 @@ def test_registry_lock_uses_msvcrt_without_fcntl(env, monkeypatch):
     assert [s["id"] for s in env.registry()] == ["A" * 22]
 
 
+# ── a revision leaves the link outdated ──────────────────────────────────────
+
+def render(env, path, **overrides) -> str:
+    """Render over `path` as the skill does (--replace), in a process of its own; its stdout."""
+    payload = json.loads((GOLDEN / "share_payload.json").read_text(encoding="utf-8"))
+    payload.update(overrides)
+    payload_file = env.home / "payload.json"
+    payload_file.write_text(json.dumps(payload), encoding="utf-8")
+    r = subprocess.run([sys.executable, str(SCRIPTS / "render_report.py"), "--replace", str(path),
+                        "--payload-file", str(payload_file)], capture_output=True, text=True, timeout=30,
+                       env={k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"})
+    if "RENDER_LINT" in r.stderr:   # it stops only the first render
+        return render(env, path, **overrides)
+    assert r.returncode == 0, r.stderr
+    env.outputs += [r.stdout, r.stderr]
+    assert lines(r.stdout, "OUTPUT_PATH:") == [os.path.realpath(path)]
+    return r.stdout
+
+
+def test_a_revision_of_a_shared_report_says_the_link_is_outdated(env):
+    """#13: until the report is shared again, and without a request to the service."""
+    env.accept()
+    path = env.report()
+    assert "SHARE_OUTDATED" not in render(env, path, TAKEAWAY="Never shared.")
+    share_id = lines(env.run("report", path)[1], "SHARE_ID:")[0]
+    requests = env.api_log()
+    assert "SHARE_OUTDATED" not in render(env, path, TAKEAWAY="Never shared.")     # same content again
+    (note,) = lines(render(env, path, TAKEAWAY="Changed."), "SHARE_OUTDATED:")
+    assert note.startswith(f"{env.fake.url}/s/{share_id}/ ") and "old version" in note
+    assert lines(render(env, path, SUMMARY="word " * 1300), "SHARE_OUTDATED:")     # not shareable as is
+    assert env.api_log() == requests
+    render(env, path, TAKEAWAY="Changed.")
+    assert env.run("report", path)[0] == 0
+    assert "SHARE_OUTDATED" not in render(env, path, TAKEAWAY="Changed.")
+    assert env.run("revoke", path)[0] == 0
+    assert "SHARE_OUTDATED" not in render(env, path, TAKEAWAY="Changed again.")
+
+
+@pytest.mark.parametrize("learned_from", ["list", "report"])
+@pytest.mark.parametrize("end", ["takedown", "gone"])
+def test_no_note_for_a_link_known_to_be_dead(env, end, learned_from):
+    env.accept()
+    path = env.report()
+    share_id = lines(env.run("report", path)[1], "SHARE_ID:")[0]
+    with env.fake.state.lock:
+        if end == "gone":
+            del env.fake.state.shares[share_id]
+        else:
+            env.fake.state.op("takedown", {"id": share_id, "reason": "spam"})
+    env.run(*(["list"] if learned_from == "list" else ["report", path]))
+    env.report(TAKEAWAY="Changed.")
+    sr.note_outdated(str(path))
+    assert env.capsys.readouterr().out == ""
+
+
+def test_the_note_never_breaks_a_render(env, monkeypatch):
+    path = env.report()
+    sr.registry_path().parent.mkdir(parents=True)
+    source = os.path.realpath(path)
+    for broken in ("not json", "[]", json.dumps({"shares": [{"id": "A" * 22, "source": source, "url": 5}]})):
+        sr.registry_path().write_text(broken, encoding="utf-8")
+        sr.note_outdated(str(path))
+    monkeypatch.setattr(sr, "load_registry", lambda: 1 / 0)
+    sr.note_outdated(str(path))
+    assert env.capsys.readouterr().out == ""
+    sr.registry_path().unlink()
+
+
 # ── terms flow ───────────────────────────────────────────────────────────────
 
 def test_terms_flow(env):

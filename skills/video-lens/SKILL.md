@@ -244,7 +244,7 @@ If Step 1's `CAPABILITIES:` line lists `share`, end with one more line, exactly:
 
 ## Revisions and follow-up questions
 
-- **The user asks for a change** ("tighten the takeaway", "key point 3 is wrong"): re-`Write` the whole payload with the change to the same `PAYLOAD_PATH`, then render with `--replace "OUTPUT_PATH"` in place of `--output-dir …`, so the revision overwrites the report instead of adding a second file, and rerun Steps 5–6. End with the same final message as a first run: success line, URL, path, and the share line when `share` was listed. Never edit the rendered HTML — that bypasses the sanitiser. A re-run with another model is not a revision: it gets a new report.
+- **The user asks for a change** ("tighten the takeaway", "key point 3 is wrong"): re-`Write` the whole payload with the change to the same `PAYLOAD_PATH`, then render with `--replace "OUTPUT_PATH"` in place of `--output-dir …`, so the revision overwrites the report instead of adding a second file, and rerun Steps 5–6. End with the same final message as a first run: success line, URL, path, and the share line when `share` was listed. If the render printed `SHARE_OUTDATED: <url>`, put this line in place of the share line: `The shared link <url> still shows the old version. Say "share" to update it.` Update it only when the user says so. Never edit the rendered HTML — that bypasses the sanitiser. A re-run with another model is not a revision: it gets a new report.
 - **The user asks about the video** ("what did they say about X?"): answer from the transcript already in context and cite its `[M:SS]` timestamps. Do not re-run the pipeline.
 
 ## Sharing
