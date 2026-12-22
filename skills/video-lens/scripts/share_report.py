@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Share a video-lens report as an unlisted link (stdlib only).
 
-    share_report.py report PATH [--new-link]            create, or update the existing link
+    share_report.py report (PATH | VIDEO_ID | TITLE) [--new-link]
+                                                        create, or update the existing link
     share_report.py list                                own shares with visitors and loads, from the service
     share_report.py revoke (ID | URL | PATH)
     share_report.py terms [--accept]                    show the terms; record acceptance
@@ -13,6 +14,9 @@ only when the user asks. Output on stdout: `SHARE_URL: <url>`, `SHARE_ID: <id>`,
 distinct visitors and loads the page loads (bots and link previews are not counted), state is `current`,
 `outdated` (the report changed since), `removed:<reason>` (taken down by the operator, with one of
 the service's fixed reason codes) or `gone` (the service no longer knows the link).
+A video ID or (part of) a title finds the video's newest report in the library and prints its path
+as `REPORT: <path>`; a title of several videos prints `CANDIDATE: <video id> <date> <title>` for each
+and stops with SHARE_AMBIGUOUS.
 Errors on stderr: `ERROR:SHARE_<CODE>: <message>`; exit 2 for SHARE_TERMS, else 1.
 
 Local state:
@@ -34,6 +38,7 @@ import secrets
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -49,7 +54,7 @@ except ImportError:   # Windows
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from library import library_dir  # noqa: E402
-from share_payload import TEXT_LIMITED, SchemaError, validate_payload  # noqa: E402
+from share_payload import TEXT_LIMITED, SchemaError, clean_text, validate_payload  # noqa: E402
 
 DEFAULT_SERVICE_URL = "https://video-lens.org"
 BODY_LIMIT = 64 * 1024  # the contract's bodyLimit (041 F1.1)
@@ -65,6 +70,10 @@ META_RE = re.compile(r'<script type="application/json" id="video-lens-meta">(.*?
 DATA_RE = re.compile(r'<script type="application/json" id="video-lens-data">(.*?)</script>', re.S)
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
 URL_ID_RE = re.compile(r"/s/([A-Za-z0-9_-]{22})/?(?:[?#].*)?$")
+VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
+REPORT_NAME_RE = re.compile(r"video-lens[_-]([A-Za-z0-9_-]{11})(?:_(.*))?\.html$")
+PATH_LIKE_RE = re.compile(r"[/~\\]|\.{1,2}[/\\]|[A-Za-z]:[/\\]")
+MAX_CANDIDATES = 10
 REASON_RE = re.compile(r"[a-z][a-z_]{0,31}")
 VERSION_RE = re.compile(r'^\s*version:\s*"?([^"\s]+)"?\s*$', re.M)
 
@@ -340,6 +349,64 @@ def resolve_report(path: str) -> Path:
     return real
 
 
+def _words(text: str) -> str:
+    """Text as lower-case words, so that a title compares with a typed one and with a filename's slug."""
+    return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold()))
+
+
+def library_reports() -> list[dict]:
+    """The library's reports as {path, id, title}, newest first: those in the gallery's manifest, then,
+    by filename, those it does not list. The manifest is data: only files inside reports/ count."""
+    root = reports_dir()
+    found = {}
+    listed = _read_json(library_dir() / "manifest.json").get("reports")
+    for r in listed if isinstance(listed, list) else []:
+        if not (isinstance(r, dict) and isinstance(r.get("filename"), str) and isinstance(r.get("title"), str)):
+            continue
+        try:
+            path = Path(os.path.realpath(library_dir() / r["filename"]))
+            path.relative_to(root)
+            if not path.is_file():
+                continue
+        except (ValueError, OSError):
+            continue
+        video_id = r.get("videoId")
+        video_id = video_id if isinstance(video_id, str) and VIDEO_ID_RE.fullmatch(video_id) else ""
+        found[path] = {"path": path, "id": video_id, "title": r["title"]}
+    for path in root.glob("*video-lens*.html"):
+        m = REPORT_NAME_RE.search(path.name)
+        if m and path not in found and path.is_file() and not path.is_symlink():
+            found[path] = {"path": path, "id": m.group(1), "title": (m.group(2) or "").replace("_", " ")}
+    return sorted(found.values(), key=lambda r: r["path"].name, reverse=True)
+
+
+def find_report(target: str) -> Path:
+    """A path as given, or the newest report of the video with this ID or title."""
+    if PATH_LIKE_RE.match(target) or target.endswith(".html") or os.path.isfile(target):
+        return resolve_report(target)
+    reports = library_reports()
+    matches = [r for r in reports if r["id"] == target] if VIDEO_ID_RE.fullmatch(target) else []
+    wanted = _words(target)
+    if not matches and wanted:
+        matches = ([r for r in reports if _words(r["title"]) == wanted]
+                   or [r for r in reports if wanted in _words(r["title"])])
+    newest = {}   # one per video; a report without a video ID stands for itself
+    for r in matches:
+        newest.setdefault(r["id"] or r["path"], r)
+    if not newest:
+        raise ShareError("SHARE_INPUT", "no report in the library has this video ID or title")
+    if len(newest) > 1:
+        for r in list(newest.values())[:MAX_CANDIDATES]:
+            title = clean_text(" ".join(r["title"].split()))
+            out(f"CANDIDATE: {r['id'] or r['path']} {r['path'].name[:10]} {title}")
+        raise ShareError("SHARE_AMBIGUOUS", f"{len(newest)} videos in the library match this title; "
+                                            "name one by its video ID")
+    (match,) = newest.values()
+    path = next(r["path"] for r in reports if r["path"] == match["path"] or (r["id"] and r["id"] == match["id"]))
+    out(f"REPORT: {path}")
+    return path
+
+
 def read_payload(path: Path) -> dict:
     try:
         html = path.read_text(encoding="utf-8")
@@ -411,7 +478,7 @@ def out(line: str) -> None:
 def cmd_report(args) -> int:
     cfg = load_config()
     base = service_url(cfg)
-    path = resolve_report(args.path)
+    path = find_report(args.path)
     payload = read_payload(path)
     try:
         validate_payload(payload)   # the service's own check, before anything is sent (038 B13)
@@ -595,7 +662,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="share_report.py", description="Share a video-lens report as an unlisted link.")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("report", help="create a link, or update the existing one")
-    r.add_argument("path")
+    r.add_argument("path", metavar="report", help="its path, video ID or (part of) its title")
     r.add_argument("--new-link", action="store_true", help="make a fresh link and delete the old one")
     r.set_defaults(func=cmd_report)
     lst = sub.add_parser("list", help="own shares with visitors and loads")
@@ -613,12 +680,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _protect_ids(argv: list[str]) -> list[str]:
-    """A share ID is base64url and may start with "-"; keep argparse from reading it as a flag."""
-    if not argv or argv[0] != "revoke":
+    """A share or video ID may start with "-"; keep argparse from reading it as a flag."""
+    if not argv or argv[0] not in ("report", "revoke"):
         return argv
-    flags = [a for a in argv[1:] if a in ("-h", "--help")]
+    flags = [a for a in argv[1:] if a in ("-h", "--help") or (argv[0] == "report" and a == "--new-link")]
     rest = [a for a in argv[1:] if a not in flags and a != "--"]
-    return ["revoke", *flags, "--", *rest] if rest else argv
+    return [argv[0], *flags, "--", *rest] if rest else argv
 
 
 def main(argv: list[str] | None = None) -> int:

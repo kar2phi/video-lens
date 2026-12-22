@@ -88,8 +88,8 @@ report is written in the same format.
 
 ## Sharing a report
 
-After a report is ready, say "share" to get an unlisted link to it. Nothing is uploaded unless
-you ask. Before the first share you see the terms and agree to them: anyone with the link can
+After a report is ready, say "share" to get an unlisted link to it. To share an older report,
+name it by its title or video ID ("share my report on …"). Nothing is uploaded unless you ask. Before the first share you see the terms and agree to them: anyone with the link can
 read the summary, the service operator may look at it and may remove it, and a random install
 ID plus a hashed IP address are used to limit abuse. What is uploaded is the summary itself
 (summary, takeaway, key points, outline, tags) and the video's facts (title, channel, duration,

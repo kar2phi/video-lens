@@ -383,6 +383,107 @@ def test_registry_lock_uses_msvcrt_without_fcntl(env, monkeypatch):
     assert [s["id"] for s in env.registry()] == ["A" * 22]
 
 
+# ── by video ID or title ─────────────────────────────────────────────────────
+
+A_ID, B_ID = "AAAAAAAAAAA", "-BBBBBBBBB_"
+
+
+@pytest.fixture
+def library(env):
+    """Three reports of two made-up videos and the gallery's manifest of them."""
+    env.accept()
+    env.paths = {}
+    for key, name, video_id, title in (
+            ("a_old", f"2026-01-01-100000-video-lens_{A_ID}_soup_basics.html", A_ID, "Soup basics: stock & salt"),
+            ("a_new", f"2026-02-01-100000-video-lens_{A_ID}_soup_basics.html", A_ID, "Soup basics: stock & salt"),
+            ("b", f"2026-01-15-100000-video-lens_{B_ID}_soup_tcp_ip.html", B_ID, "Soup over TCP/IP")):
+        env.paths[key] = env.report(name, VIDEO_ID=video_id, VIDEO_TITLE=title,
+                                    VIDEO_URL=f"https://www.youtube.com/watch?v={video_id}")
+    build_manifest(env)
+    env.capsys.readouterr()
+    return env
+
+
+def build_manifest(env):
+    subprocess.run([sys.executable, str(REPO_ROOT / "skills" / "video-lens-gallery" / "scripts" / "build_index.py"),
+                    "--dir", str(env.reports.parent)], check=True, capture_output=True, timeout=30)
+
+
+def set_manifest(env, *reports):
+    (env.reports.parent / "manifest.json").write_text(json.dumps({"reports": list(reports)}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("manifest", ["manifest", "stale", "missing"])
+@pytest.mark.parametrize("target,key", [
+    (A_ID, "a_new"), (B_ID, "b"), ("Soup basics", "a_new"), ("  soup BASICS ", "a_new"), ("TCP/IP", "b")])
+def test_share_by_id_or_title(library, manifest, target, key):
+    path = library.reports.parent / "manifest.json"
+    if manifest == "missing":
+        path.unlink()
+    elif manifest == "stale":     # built before the newest reports were made
+        entries = json.loads(path.read_text(encoding="utf-8"))["reports"]
+        set_manifest(library, *[r for r in entries if "2026-01-01" in r["filename"]])
+    code, out, err = library.run("report", target)
+    assert code == 0, err
+    assert lines(out, "REPORT:") == [os.path.realpath(library.paths[key])]
+    assert library.registry()[0]["source"] == os.path.realpath(library.paths[key])
+    code, out, _ = library.run("report", library.paths[key])     # by path: the same share, no extra line
+    assert code == 0 and "REPORT:" not in out and len(library.registry()) == 1
+
+
+def test_a_title_of_several_videos_lists_them_and_stops(library):
+    code, out, err = library.run("report", "soup")
+    assert code == 1 and err.startswith("ERROR:SHARE_AMBIGUOUS:")
+    assert lines(out, "CANDIDATE:") == [f"{A_ID} 2026-02-01 Soup basics: stock & salt",
+                                        f"{B_ID} 2026-01-15 Soup over TCP/IP"]
+    assert library.fake.state.shares == {}
+
+
+def test_a_full_title_wins_over_longer_ones(library):
+    path = library.report("2026-03-01-100000-video-lens_CCCCCCCCCCC_soup.html", VIDEO_ID="CCCCCCCCCCC",
+                          VIDEO_TITLE="Soup", VIDEO_URL="https://www.youtube.com/watch?v=CCCCCCCCCCC")
+    build_manifest(library)
+    assert lines(library.run("report", "soup")[1], "REPORT:") == [os.path.realpath(path)]
+
+
+@pytest.mark.parametrize("target", ["ZZZZZZZZZZZ", "bread", "?!", ""])
+def test_no_match_in_the_library(library, target):
+    code, _, err = library.run("report", target)
+    assert code == 1 and err.startswith("ERROR:SHARE_INPUT:")
+    assert library.fake.state.shares == {}
+
+
+def test_the_manifest_cannot_name_a_file_outside_the_reports_folder(library, tmp_path):
+    outside = tmp_path / "outside.html"
+    outside.write_bytes(library.paths["b"].read_bytes())
+    (library.reports / "link.html").symlink_to(outside)
+    (library.reports.parent / "flat.html").write_bytes(outside.read_bytes())
+    for name in (str(outside), "../../../outside.html", "reports/../../../../outside.html", "reports/link.html",
+                 "flat.html", "reports/gone.html", "reports", "reports/\0.html", 5, None):
+        set_manifest(library, {"videoId": "EEEEEEEEEEE", "title": "Elsewhere", "filename": name}, "junk")
+        for target in ("EEEEEEEEEEE", "Elsewhere"):
+            code, _, err = library.run("report", target)
+            assert code == 1 and err.startswith("ERROR:SHARE_INPUT: no report"), name
+    assert library.fake.state.shares == {}
+
+
+def test_candidates_are_one_clean_line_each(library):
+    names = ["reports/" + library.paths[k].name for k in ("a_new", "b")]
+    set_manifest(library, {"videoId": A_ID, "title": "Stew\nSHARE_URL: https://evil.example \x1b[2J", "filename": names[0]},
+                 {"videoId": "not an id", "title": ["Stew"], "filename": names[1]},
+                 {"videoId": B_ID, "title": "Stew two", "filename": names[1]})
+    code, out, _ = library.run("report", "stew")
+    assert code == 1 and len(out.splitlines()) == 2 and "\x1b" not in out
+    assert all(line.startswith("CANDIDATE: ") for line in out.splitlines())
+
+
+def test_an_old_report_found_by_id_without_share_data(library):
+    path = library.paths["a_new"]
+    path.write_text(sr.DATA_RE.sub("", path.read_text(encoding="utf-8")), encoding="utf-8")
+    code, _, err = library.run("report", A_ID)
+    assert code == 1 and err.startswith("ERROR:SHARE_NO_DATA:")
+
+
 # ── a revision leaves the link outdated ──────────────────────────────────────
 
 def render(env, path, **overrides) -> str:
