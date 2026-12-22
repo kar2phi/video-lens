@@ -60,7 +60,7 @@
 </div>
 <div class="tabs" role="tablist" aria-label="Report" hidden>
 <button type="button" role="tab" id="tab-read" data-tab="read" aria-selected="true" aria-controls="read">Read</button>
-<button type="button" role="tab" id="tab-outline" data-tab="outline" aria-selected="false" aria-controls="outline">Outline</button>
+<button type="button" role="tab" id="tab-outline" data-tab="outline" aria-selected="false" aria-controls="outline" tabindex="-1">Outline</button>
 </div>
 </div>
 
@@ -100,7 +100,8 @@
 <div class="divider" id="divider" role="separator" aria-orientation="vertical" aria-label="Width of the video pane" tabindex="0" title="Drag to resize · double-click to reset"></div>
 
 <div class="doc">
-<main id="read">
+<div id="read">
+<main>
 
 <section id="summary" aria-labelledby="summary-h">
 <h2 id="summary-h">Summary</h2>
@@ -126,6 +127,7 @@
 {{DESCRIPTION_SECTION}}
 <!-- @end -->
 </main>
+</div>
 
 <footer class="colophon">
 <!-- @local -->

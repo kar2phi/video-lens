@@ -158,7 +158,8 @@
       shift: function (dt) { if (ready) api.seekTo(Math.max(0, api.getCurrentTime() + dt), true); },
       toggle: function () {
         if (!ready) return false;
-        if (api.getPlayerState() === 1) api.pauseVideo(); else api.playVideo();
+        var state = api.getPlayerState();
+        if (state === 1 || state === 3) api.pauseVideo(); else api.playVideo(); // 3: buffering, about to play
         return true;
       },
       time: function () { return ready && api.getCurrentTime ? api.getCurrentTime() : 0; },
@@ -539,7 +540,9 @@
       if (!tabs || root.getAttribute("data-tab") === name) return;
       root.setAttribute("data-tab", name);
       all("[data-tab]", tabs).forEach(function (b) {
-        b.setAttribute("aria-selected", b.getAttribute("data-tab") === name ? "true" : "false");
+        var on = b.getAttribute("data-tab") === name;
+        b.setAttribute("aria-selected", on ? "true" : "false");
+        b.tabIndex = on ? 0 : -1;
       });
       // If the reader has scrolled into a tab, start the other one at its top, under the player.
       if (getComputedStyle(tabs).display === "none") return;
@@ -553,6 +556,32 @@
         var b = e.target instanceof Element ? e.target.closest("[data-tab]") : null;
         if (b) setTab(b.getAttribute("data-tab"));
       });
+      tabs.addEventListener("keydown", function (e) {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        var items = all("[data-tab]", tabs);
+        var at = items.indexOf(e.target);
+        if (at < 0) return;
+        if (e.key === "ArrowLeft") at += items.length - 1;
+        else if (e.key === "ArrowRight") at += 1;
+        else if (e.key === "Home") at = 0;
+        else if (e.key === "End") at = items.length - 1;
+        else return;
+        e.preventDefault(); // the arrows move between the tabs here, not in the video
+        var next = items[at % items.length];
+        setTab(next.getAttribute("data-tab"));
+        next.focus();
+      });
+      // The panes are tab panels only while the tabs show; side by side they are plain sections.
+      var stacked = window.matchMedia("(max-width: 800px)");
+      var setPanels = function () {
+        [[$("read"), "tab-read", null], [outlineEl, "tab-outline", "outline-h"]].forEach(function (panel) {
+          var label = stacked.matches ? panel[1] : panel[2];
+          if (stacked.matches) panel[0].setAttribute("role", "tabpanel"); else panel[0].removeAttribute("role");
+          if (label) panel[0].setAttribute("aria-labelledby", label); else panel[0].removeAttribute("aria-labelledby");
+        });
+      };
+      setPanels();
+      if (stacked.addEventListener) stacked.addEventListener("change", setPanels);
       // Set at once, not only when the observer first reports: a #kp-<n> on load scrolls under it.
       var setStageH = function () {
         var sticky = getComputedStyle(stage).position === "sticky";
@@ -882,7 +911,7 @@
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       var target = e.target instanceof Element ? e.target : null;
       if (target && target.closest("input, textarea, select, [contenteditable]")) return;
-      var k = e.key;
+      var k = e.key.length === 1 ? e.key.toLowerCase() : e.key; // Caps Lock and Shift change nothing
       if (help && help.open) {
         if (k === "?") { e.preventDefault(); help.close(); }
         return;

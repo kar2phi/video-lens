@@ -333,3 +333,40 @@ def test_file_panels_serve_on_loopback_only():
         cmds = re.findall(r"python3 -m http\.server 8765[^<\"']*", text)
         assert cmds, name
         assert all("--bind 127.0.0.1" in c for c in cmds), (name, cmds)
+
+
+# ── Keyboard (#21) ──
+
+def test_shortcuts_ignore_caps_lock_and_shift_but_not_the_browsers_modifiers():
+    keys = _function_body(JS, 'document.addEventListener("keydown"')
+    assert "var k = e.key.length === 1 ? e.key.toLowerCase() : e.key;" in keys
+    assert "if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;" in keys
+
+
+def test_k_pauses_a_playing_or_buffering_player():
+    toggle = _function_body(JS, "toggle: function ()")
+    assert "state === 1 || state === 3" in toggle
+
+
+def test_tabs_name_their_panels_and_one_is_in_the_tab_order():
+    for name, selected in (("read", True), ("outline", False)):
+        tab = re.search(r'<button[^>]* id="tab-%s"[^>]*>' % name, SHELL).group(0)
+        assert 'role="tab"' in tab and 'aria-controls="%s"' % name in tab
+        assert 'aria-selected="%s"' % str(selected).lower() in tab
+        assert ('tabindex="-1"' in tab) is not selected
+    # #read is a plain box around <main>: a tabpanel role on <main> itself would drop the landmark.
+    assert '<div id="read">\n<main>' in SHELL and "</main>\n</div>" in SHELL
+
+
+def test_tab_keys_move_between_the_tabs_and_never_reach_the_player():
+    keys = _function_body(JS, 'tabs.addEventListener("keydown"')
+    for key in ("ArrowLeft", "ArrowRight", "Home", "End"):
+        assert '"%s"' % key in keys, key
+    assert "e.preventDefault()" in keys   # the page's own handler skips a prevented key
+    assert "e.metaKey || e.ctrlKey || e.altKey" in keys
+
+
+def test_panel_roles_exist_only_while_the_tabs_show():
+    panels = _function_body(JS, "var setPanels = function ()")
+    assert '"tabpanel"' in panels and '"tab-read"' in panels and '"tab-outline"' in panels
+    assert 'window.matchMedia("(max-width: 800px)")' in JS and "@media (max-width: 800px) {" in CSS
