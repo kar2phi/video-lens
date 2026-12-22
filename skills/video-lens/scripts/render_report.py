@@ -33,6 +33,8 @@ With --output-dir, the renderer derives the filename
 ``YYYY-MM-DD-HHMMSS-video-lens_<VIDEO_ID>_<slug>.html`` from VIDEO_TITLE,
 VIDEO_ID, and GENERATION_DATE. With --replace, a revision overwrites an existing
 report for the same video; it keeps that report's generation date and time.
+A report has 3–10 Key Points; --max-key-points N moves the upper limit when the user
+asked for more or fewer.
 
 Discovers template.html via multi-agent path search.
 """
@@ -63,7 +65,7 @@ if os.name == "nt":
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from library import library_dir  # noqa: E402
-from share_payload import SchemaError, clean_text, share_tag_ok, validate_payload  # noqa: E402
+from share_payload import KP_COUNT, SchemaError, clean_text, share_tag_ok, validate_payload  # noqa: E402
 
 EXPECTED_KEYS = {
     "VIDEO_ID", "VIDEO_TITLE", "VIDEO_URL", "SUMMARY",
@@ -547,7 +549,7 @@ def _build_share_data(data: dict, meta: dict, items: dict) -> dict:
 
 
 def _transcript_lang(video_id: str) -> dict | None:
-    """fetch_transcript.py's record of the chosen track ({"lang", "fallback"}), or None."""
+    """fetch_transcript.py's record of the chosen track ({"lang", "fallback", "words"}), or None."""
     if not VIDEO_ID_RE.fullmatch(video_id):
         return None
     try:
@@ -792,6 +794,8 @@ def items_to_v1(key: str, items: list, starts: set | None = None, warnings: list
     return out
 
 
+KP_MIN, KP_MAX = 3, 10   # Key Points in a report; --max-key-points moves the upper limit
+SHORT_TRANSCRIPT_WORDS = 800   # below this, Key Points need no detail
 LINT_MARKER = ".render-lint"   # in the payload's per-run directory: the lint has stopped once
 DURATION_RE = re.compile(r"(?:(\d+)h\s*)?(\d+)\s*m(?:in)?")
 
@@ -840,7 +844,37 @@ def _trigram_overlap(a: str, b: str) -> float:
     return len(ta & trigrams(b)) / len(ta) if ta else 0.0
 
 
-def lint_payload(data: dict, clean: dict) -> list[str]:
+def _key_point_limit(requested: int | None, replaced: str | None) -> int:
+    """The upper limit for this render: --max-key-points, kept inside what a share takes; else
+    KP_MAX, or as many as the report being revised already has (the user asked for them then)."""
+    if requested is None:
+        keywords = _read_report_meta(pathlib.Path(replaced).expanduser()).get("keywords") if replaced else None
+        return min(max(KP_MAX, len(keywords) if isinstance(keywords, list) else 0), KP_COUNT[1])
+    limit = min(max(requested, KP_COUNT[0]), KP_COUNT[1])
+    if limit != requested:
+        print(f"RENDER_WARN: --max-key-points {requested} is outside {KP_COUNT[0]}–{KP_COUNT[1]}; using {limit}",
+              file=sys.stderr)
+    return limit
+
+
+def _is_short_transcript(video_id: str) -> bool:
+    """True when fetch_transcript.py recorded fewer than SHORT_TRANSCRIPT_WORDS words; False
+    when there is no usable record."""
+    words = (_transcript_lang(video_id) or {}).get("words")
+    return isinstance(words, int) and not isinstance(words, bool) and 0 < words < SHORT_TRANSCRIPT_WORDS
+
+
+def key_points_without_t(data: dict) -> list[str]:
+    """A warning, never a rejection. A `t` that names no Outline entry has its own (_v1_key_point)."""
+    items = data.get("KEY_POINTS")
+    missing = [f"KEY_POINTS[{i}]" for i, item in enumerate(items if isinstance(items, list) else [])
+               if isinstance(item, dict) and item.get("t") in (None, "")]
+    if not missing:
+        return []
+    return [f"{', '.join(missing)} {'has' if len(missing) == 1 else 'have'} no t; shown without a time link"]
+
+
+def lint_payload(data: dict, clean: dict, max_key_points: int = KP_MAX) -> list[str]:
     """025-R5: deterministic quality checks on a payload that already passed the
     sanitiser. Each problem names its fix. Works on the clean HTML, so the older
     HTML-string payloads are checked the same way as arrays."""
@@ -849,15 +883,17 @@ def lint_payload(data: dict, clean: dict) -> list[str]:
     scan.feed(clean["KEY_POINTS"])
     scan.close()
     n = len(scan.has_p)
-    if not 3 <= n <= 8:
-        problems.append(f"KEY_POINTS has {n} item{'' if n == 1 else 's'}; write 3–8")
+    low = min(KP_MIN, max_key_points)
+    if not low <= n <= max_key_points:
+        allowed = f"{low}–{max_key_points}" if low < max_key_points else str(low)
+        problems.append(f"KEY_POINTS has {n} item{'' if n == 1 else 's'}; write {allowed}")
     items = data.get("KEY_POINTS")
     if isinstance(items, list) and items and all(isinstance(i, dict) for i in items):
         # Since F1 a key point's `why` is a <p> too, so the array says which have a detail.
         with_detail = sum(bool(str(i.get("detail") or "").strip()) for i in items)
     else:
         with_detail = sum(scan.has_p)   # the old HTML-string contract: the only <p> is the detail
-    if n and with_detail * 2 < n:
+    if n and with_detail * 2 < n and not _is_short_transcript(clean["VIDEO_ID"]):
         problems.append(f"detail on {with_detail} of {n} Key Points; give most of them "
                         "the 2–4 sentence analytical paragraph")
 
@@ -1131,6 +1167,10 @@ def main():
         help="Read JSON payload from this path instead of stdin. Use this when the "
              "payload contains double quotes — shells/heredocs mangle them.",
     )
+    parser.add_argument(
+        "--max-key-points", type=int, metavar="N",
+        help=f"Upper limit for KEY_POINTS instead of {KP_MAX} (at most {KP_COUNT[1]}), when the user asked for it.",
+    )
     args = parser.parse_args()
 
     if args.schema:
@@ -1206,7 +1246,8 @@ def main():
             _prepare_replace(data, target)
         output_path = validate_output_path(target)
         clean = sanitise_payload(data, str(output_path))
-        lint = lint_payload(data, clean) if args.path is None else []
+        limit = _key_point_limit(args.max_key_points, args.replace)
+        lint = lint_payload(data, clean, limit) if args.path is None else []
         if lint and lint_marker is not None and not lint_marker.exists() and lint_marker.parent.is_dir():
             numbered = " ".join(f"({i}) {p}." for i, p in enumerate(lint, 1))
             raise RenderValidationError(
@@ -1215,7 +1256,7 @@ def main():
                 f"{'it' if len(lint) == 1 else 'them'}, re-Write the payload and render again; "
                 "the next render saves the report and only warns.",
             )
-        for problem in lint:
+        for problem in lint + (key_points_without_t(data) if args.path is None else []):
             print(f"RENDER_WARN: {problem}", file=sys.stderr)
         result = _render_clean(clean, str(output_path))
         if lint_marker is not None:

@@ -19,7 +19,7 @@ def payload(**overrides):
         "SUMMARY": "Skills package the instructions and scripts an agent needs for a task, "
                    "and load only when relevant.",
         "TAKEAWAY": "Write a repeated procedure down once instead of re-explaining it in every chat.",
-        "KEY_POINTS": [{"point": f"Point {i}", "why": "Why it matters.", "detail": "Depth."} for i in range(3)],
+        "KEY_POINTS": [{"point": f"Point {i}", "why": "Why it matters.", "detail": "Depth.", "t": 0} for i in range(3)],
         "OUTLINE": [{"t": 0, "title": "Intro"}, {"t": 65, "title": "How"}, {"t": 150, "title": "Uses"}],
         "DESCRIPTION_SECTION": "", "TAGS": ["ai", "agents", "tools"], "DURATION": "2 min",
     }
@@ -27,12 +27,16 @@ def payload(**overrides):
     return base
 
 
-def render(tmp_path, data, *mode):
+def points(n, **fields):
+    return [{"point": f"P{i}", "why": "w", "detail": "d", "t": 0, **fields} for i in range(n)]
+
+
+def render(tmp_path, data, *mode, options=()):
     run_dir = tmp_path / "payload-x"
     run_dir.mkdir(exist_ok=True)
     (run_dir / "payload.json").write_text(json.dumps(data), encoding="utf-8")
     mode = mode or ("--output-dir", str(tmp_path / "reports"))
-    return subprocess.run([sys.executable, str(SCRIPT), "--payload-file", str(run_dir / "payload.json"), *mode],
+    return subprocess.run([sys.executable, str(SCRIPT), "--payload-file", str(run_dir / "payload.json"), *mode, *options],
                           capture_output=True, text=True, timeout=10,
                           env={**os.environ, "VIDEO_LENS_ALLOW_ANY_PATH": "1"})
 
@@ -84,7 +88,7 @@ def test_a_fixed_retry_renders_cleanly(tmp_path):
 
 def test_each_check_on_its_own(tmp_path):
     cases = {
-        "KEY_POINTS has 9 items": dict(KEY_POINTS=[{"point": f"P{i}", "why": "w", "detail": "d"} for i in range(9)]),
+        "KEY_POINTS has 11 items": dict(KEY_POINTS=points(11)),
         "detail on 1 of 3": dict(KEY_POINTS=[{"point": "a", "why": "w", "detail": "d"},
                                              {"point": "b", "why": "w"}, {"point": "c", "why": "w"}]),
         "TAGS has 2": dict(TAGS=["a", "b"]),
@@ -161,3 +165,83 @@ def test_a_payload_that_is_not_an_object_is_rejected_like_any_other(tmp_path):
         assert r.returncode == 1
         assert r.stderr.startswith("ERROR:RENDER_PAYLOAD_INVALID ") and "Traceback" not in r.stderr
         assert (sub / "payload-x" / ".render-lint").exists()
+
+
+# ---------- Key Point range, missing t, short transcripts (#69) ----------
+
+def test_ten_key_points_pass(tmp_path):
+    r = render(tmp_path, payload(KEY_POINTS=points(10)))
+    assert r.returncode == 0 and r.stderr == ""
+
+
+def test_max_key_points_moves_the_upper_limit(tmp_path):
+    cases = [(14, "14", None), (15, "14", "KEY_POINTS has 15 items; write 3–14"), (6, "5", "write 3–5"),
+             (2, "2", None), (3, "2", "KEY_POINTS has 3 items; write 2"), (2, "5", "write 3–5")]
+    for i, (n, limit, problem) in enumerate(cases):
+        sub = tmp_path / str(i)
+        sub.mkdir()
+        r = render(sub, payload(KEY_POINTS=points(n)), options=("--max-key-points", limit))
+        assert r.returncode == (1 if problem else 0), r.stderr
+        assert (problem in r.stderr) if problem else r.stderr == ""
+
+
+def test_max_key_points_stays_inside_what_a_share_takes(tmp_path):
+    sys.path.insert(0, str(SCRIPT.parent))
+    from share_payload import KP_COUNT
+    top = KP_COUNT[1]
+    r = render(tmp_path, payload(KEY_POINTS=points(top)), options=("--max-key-points", str(top + 10)))
+    assert r.returncode == 0
+    assert f"RENDER_WARN: --max-key-points {top + 10} is outside 1–{top}; using {top}" in r.stderr
+    (tmp_path / "more").mkdir()
+    r = render(tmp_path / "more", payload(KEY_POINTS=points(top + 1)), options=("--max-key-points", str(top + 10)))
+    assert r.returncode == 1 and f"write 3–{top}" in r.stderr
+
+
+def test_a_revision_may_keep_the_number_of_key_points_the_user_asked_for(tmp_path):
+    assert render(tmp_path, payload(KEY_POINTS=points(13)), options=("--max-key-points", "13")).returncode == 0
+    target = str(reports(tmp_path)[0])
+    r = render(tmp_path, payload(KEY_POINTS=points(13)), "--replace", target)
+    assert r.returncode == 0 and r.stderr == ""
+    r = render(tmp_path, payload(KEY_POINTS=points(14)), "--replace", target)
+    assert r.returncode == 1 and "write 3–13" in r.stderr
+    (tmp_path / "payload-x" / ".render-lint").unlink()
+    r = render(tmp_path, payload(KEY_POINTS=points(14)), "--replace", target, options=("--max-key-points", "14"))
+    assert r.returncode == 0 and r.stderr == ""
+
+
+def test_key_points_without_a_time_warn_once_and_never_stop(tmp_path):
+    kps = points(4)
+    del kps[1]["t"]
+    kps[3]["t"] = None
+    r = render(tmp_path, payload(KEY_POINTS=kps))
+    assert r.returncode == 0
+    assert [line for line in r.stderr.splitlines() if line.startswith("RENDER_WARN")] == [
+        "RENDER_WARN: KEY_POINTS[1], KEY_POINTS[3] have no t; shown without a time link"]
+    r = render(tmp_path, payload(KEY_POINTS=kps), "--replace", str(reports(tmp_path)[0]))
+    assert r.returncode == 0 and "KEY_POINTS[1], KEY_POINTS[3] have no t" in r.stderr
+
+
+def transcript_file(monkeypatch, tmp_path, content):
+    cache = tmp_path / "cache"
+    path = cache / "video-lens" / "metadata" / f"{VIDEO_ID}.transcript.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+
+
+def test_a_short_transcript_needs_no_details(monkeypatch, tmp_path):
+    bare = payload(KEY_POINTS=points(3, detail=""))
+    transcript_file(monkeypatch, tmp_path, {"videoId": VIDEO_ID, "lang": "en", "fallback": False, "words": 420})
+    r = render(tmp_path, bare)
+    assert r.returncode == 0 and r.stderr == ""
+    r = render(tmp_path, bare, "--replace", str(reports(tmp_path)[0]))
+    assert r.returncode == 0 and r.stderr == ""
+
+
+def test_the_detail_rule_holds_for_long_or_unknown_transcripts(monkeypatch, tmp_path):
+    for i, content in enumerate(({"words": 800}, {"lang": "en"}, {"words": "12"}, {"words": True}, {"words": 0}, [], "{broken")):
+        transcript_file(monkeypatch, tmp_path, content)
+        sub = tmp_path / str(i)
+        sub.mkdir()
+        r = render(sub, payload(KEY_POINTS=points(3, detail="")))
+        assert r.returncode == 1 and "detail on 0 of 3" in r.stderr, content

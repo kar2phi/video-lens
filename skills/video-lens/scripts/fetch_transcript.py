@@ -3,8 +3,14 @@
 
 Usage: python3 fetch_transcript.py VIDEO_ID [LANG_PREF]
 
+Stdout on success: LANG_WARN (when the requested language is not available), then TITLE,
+CHANNEL, PUBLISHED, VIEWS, DURATION, DATE, LANG and WORDS (the number of words in the
+transcript), one line each, then the transcript as "[M:SS] text" lines. On failure one
+ERROR:<CODE> line and exit code 1.
+
 On success it leaves $XDG_CACHE_HOME/video-lens/metadata/<VIDEO_ID>.transcript.json with the
-chosen track's language, from which render_report.py takes the report's language.
+chosen track's language, from which render_report.py takes the report's language, and the
+word count, from which it knows a short transcript.
 """
 from __future__ import annotations
 
@@ -204,6 +210,23 @@ def pick_transcript(tlist, lang_pref):
     return fallback, f'LANG_WARN: Requested language "{lang_pref}" not available; using {fallback.language_code}'
 
 
+# Scripts written without spaces between words: kana, Han, Thai, Lao, Khmer, Burmese.
+UNSPACED_RE = re.compile("[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]")
+
+
+def word_count(texts):
+    """Words in the transcript's text lines (without their time stamps). In a script without
+    spaces two characters count as one word."""
+    text = " ".join(texts)
+    unspaced = len(UNSPACED_RE.findall(text))
+    spaced = sum(any(c.isalnum() for c in token) for token in UNSPACED_RE.sub(" ", text).split())
+    return spaced + (unspaced + 1) // 2
+
+
+def words_line(texts):
+    return f"WORDS: {word_count(texts)}"
+
+
 def _language_file(video_id):
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id or ""):
         return None
@@ -220,8 +243,8 @@ def forget_language(video_id):
         pass
 
 
-def record_language(video_id, lang, fallback):
-    """The chosen track's language, beside fetch_metadata.py's sidecar (its own file: the two
+def record_language(video_id, lang, fallback, words):
+    """The chosen track's language and the transcript's word count, beside fetch_metadata.py's sidecar (its own file: the two
     scripts run at once). render_report.py takes the report's language from it (038 B4): the
     report is written in the transcript's language, which is not always the audio's. Best-effort."""
     path = _language_file(video_id)
@@ -229,7 +252,8 @@ def record_language(video_id, lang, fallback):
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        path.write_text(json.dumps({"videoId": video_id, "lang": str(lang or ""), "fallback": fallback}),
+        path.write_text(json.dumps({"videoId": video_id, "lang": str(lang or ""), "fallback": fallback,
+                                    "words": words}),
                         encoding="utf-8")
     except OSError:
         pass
@@ -274,10 +298,10 @@ def main():
     if lang_warn:
         print(lang_warn)
     lang = transcript_obj.language_code
-    record_language(video_id, lang, fallback=bool(lang_warn))
-
     # Detect entry type once before the loop
     use_dict = isinstance(transcript[0], dict) if transcript else False
+    texts = [s["text"] if use_dict else s.text for s in transcript]
+    record_language(video_id, lang, fallback=bool(lang_warn), words=word_count(texts))
 
     lines = [
         f"TITLE: {title}",
@@ -287,10 +311,10 @@ def main():
         f"DURATION: {duration}",
         f"DATE: {datetime.date.today().isoformat()}",
         f"LANG: {lang}",
+        words_line(texts),
     ]
 
-    for s in transcript:
-        text = s["text"] if use_dict else s.text
+    for s, text in zip(transcript, texts):
         start = s["start"] if use_dict else s.start
         total_s = int(start)
         h, rem = divmod(total_s, 3600)

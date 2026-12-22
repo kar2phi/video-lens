@@ -224,14 +224,15 @@ def main():
         if tmp_dir is not None:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
+    from fetch_transcript import _fetch_html_metadata, words_line
     try:
-        from fetch_transcript import _fetch_html_metadata
         title, channel, published, views, duration = _fetch_html_metadata(args.video_id)
     except Exception:
         title = channel = published = views = duration = ""
     if not title:
         title = f"YouTube video {args.video_id}"
 
+    segments = [(s["start"], s["text"].strip()) for s in result.get("segments") or []]
     lines = [
         f"TITLE: {title}",
         f"CHANNEL: {channel}",
@@ -240,14 +241,11 @@ def main():
         f"DURATION: {duration}",
         f"DATE: {datetime.date.today().isoformat()}",
         f"LANG: {result.get('language') or lang}",
+        words_line([text for _, text in segments]),
         f"SOURCE: whisper-{args.model}-local-file" if supplied_audio
         else f"SOURCE: whisper-{args.model}-local",
     ]
-    for segment in result.get("segments") or []:
-        text = segment["text"].strip()
-        if not text:
-            continue
-        lines.append(f"{_format_timestamp(segment['start'])} {text}")
+    lines += [f"{_format_timestamp(start)} {text}" for start, text in segments if text]
 
     print("\n".join(lines))
 

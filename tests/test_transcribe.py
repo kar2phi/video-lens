@@ -343,6 +343,24 @@ def _has_mlx_whisper():
         return False
 
 
+def test_the_header_has_the_word_count_like_fetch_transcript(monkeypatch, capsys, tmp_path):
+    import types
+    import fetch_transcript
+    fake = types.SimpleNamespace(transcribe=lambda *a, **k: {"language": "en", "segments": [
+        {"start": 0, "text": " A small garden "}, {"start": 4, "text": " "}, {"start": 65, "text": "needs light."}]})
+    audio = tmp_path / "a.m4a"
+    audio.write_bytes(b"x")
+    monkeypatch.setitem(sys.modules, "mlx_whisper", fake)
+    monkeypatch.setattr(transcribe_local, "whisper_platform_supported", lambda: True)
+    monkeypatch.setattr(transcribe_local.shutil, "which", lambda name: "/bin/" + name)
+    monkeypatch.setattr(fetch_transcript, "_fetch_watch_page", lambda v: "")
+    monkeypatch.setattr(sys, "argv", ["transcribe_local.py", "--audio-file", str(audio), "--", VIDEO_ID])
+    transcribe_local.main()
+    out = capsys.readouterr().out.splitlines()
+    assert out[6:] == ["LANG: en", "WORDS: 5", "SOURCE: whisper-medium-local-file",
+                       "[0:00] A small garden", "[1:05] needs light."]
+
+
 @pytest.mark.network
 @pytest.mark.skipif(
     not _has_mlx_whisper() or not shutil.which("ffmpeg") or not shutil.which("yt-dlp"),
@@ -359,15 +377,15 @@ def test_e2e_transcription_output_contract():
     lines = result.stdout.splitlines()
     headers = dict(
         line.split(": ", 1) if ": " in line else (line.rstrip(":"), "")
-        for line in lines[:8]
+        for line in lines[:9]
     )
     for key in ("TITLE", "CHANNEL", "PUBLISHED", "VIEWS", "DURATION",
-                "DATE", "LANG", "SOURCE"):
-        assert key in headers, f"missing header {key} in: {lines[:8]}"
+                "DATE", "LANG", "WORDS", "SOURCE"):
+        assert key in headers, f"missing header {key} in: {lines[:9]}"
     assert headers["LANG"] == "en"
     assert headers["SOURCE"] == "whisper-tiny-local"
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", headers["DATE"])
-    segment_lines = lines[8:]
+    segment_lines = lines[9:]
     assert segment_lines, "no transcript segments emitted"
     ts = re.compile(r"^\[(\d+:)?\d{1,2}:\d{2}\] \S")
     assert all(ts.match(l) for l in segment_lines if l.strip()), segment_lines[:5]

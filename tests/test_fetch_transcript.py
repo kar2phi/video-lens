@@ -160,7 +160,7 @@ def test_a_successful_fetch_prints_headers_then_timestamped_lines(monkeypatch, c
     assert status == 0
     lines = out.splitlines()
     assert lines[0] == "TITLE: T"
-    assert "LANG: de-DE" in lines
+    assert lines[6:8] == ["LANG: de-DE", "WORDS: 6"]
     assert not any(l.startswith("LANG_WARN:") for l in lines)
     assert lines[-3:] == ["[0:00] hallo 0", "[0:05] hallo 1", "[0:10] hallo 2"]
 
@@ -193,7 +193,7 @@ def _run_id(monkeypatch, capsys, tmp_path, tracks, *args):
 def test_the_chosen_track_language_is_recorded_for_the_renderer(monkeypatch, capsys, tmp_path):
     status, record = _run_id(monkeypatch, capsys, tmp_path, MANUAL, "de")
     assert status == 0
-    assert json.loads(record.read_text()) == {"videoId": "bjdBVZa66oU", "lang": "de", "fallback": False}
+    assert json.loads(record.read_text()) == {"videoId": "bjdBVZa66oU", "lang": "de", "fallback": False, "words": 6}
     status, record = _run_id(monkeypatch, capsys, tmp_path, MANUAL, "ja")
     assert json.loads(record.read_text())["fallback"] is True
 
@@ -259,3 +259,18 @@ def test_skill_md_stops_on_a_live_stream():
     skill = (REPO_ROOT / "skills" / "video-lens" / "SKILL.md").read_text(encoding="utf-8")
     row = next(line for line in skill.splitlines() if line.startswith("|") and "`ERROR:LIVE_STREAM`" in line)
     assert "stop" in row and "Do not offer" in row
+
+
+# ---------- word count (#69) ----------
+
+@pytest.mark.parametrize("texts, n", [
+    ([], 0),
+    (["So today we", "talk about gardens."], 6),
+    (["a line\nwith a break"], 5),
+    ([">> - well, it's 3.5 metres \u266a"], 4),   # marks between the words are no words
+    (["\u4eca\u65e5\u306f\u5ead\u306e\u8a71\u3092\u3057\u307e\u3059"], 5),  # no spaces: about two characters a word
+    (["\uc624\ub298\uc740 \uc815\uc6d0 \uc774\uc57c\uae30"], 3),
+])
+def test_word_count(texts, n):
+    assert fetch_transcript.word_count(texts) == n
+    assert fetch_transcript.words_line(texts) == f"WORDS: {n}"

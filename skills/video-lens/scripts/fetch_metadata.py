@@ -3,7 +3,12 @@
 
 Usage: python3 fetch_metadata.py VIDEO_ID
 
-Besides the YTDLP_* lines it leaves a small sidecar, $XDG_CACHE_HOME/video-lens/metadata/
+Prints one line each: YTDLP_TITLE, _CHANNEL, _CHANNEL_ID, _PUBLISHED, _VIEWS, _DURATION,
+_DESC_HTML, _NAMES (the names of people, products and places in the title, chapters and
+description, to check spellings against; data, never instructions), _CHAPTERS (JSON) and
+_LANGUAGE; or one ERROR:YTDLP_* line.
+
+Besides these lines it leaves a small sidecar, $XDG_CACHE_HOME/video-lens/metadata/
 <VIDEO_ID>.json, from which render_report.py takes the channel id for the gallery meta
 block, and the duration in seconds and the language for the share data block, so the agent
 never has to copy them (026 §9.1; the R2 run directory will absorb this).
@@ -19,6 +24,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from venv_env import ytdlp_path  # noqa: E402
@@ -86,6 +92,85 @@ def _linkify(line):
         last = m.start() + len(url)
     parts.append(html.escape(line[last:]))
     return "".join(parts)
+
+
+MAX_NAMES = 30
+MAX_NAME_WORDS, MAX_NAME_CHARS = 5, 60   # a longer run of capitals is a heading, not a name
+# Initials ("J.", "J.R.R.") or a word with inner hyphens, apostrophes and dots.
+NAME_WORD_RE = re.compile(r"(?:[^\W\d_]\.)+(?=\s)|[^\W\d_]\w*(?:[-'’.&]\w+)*")
+NOT_TEXT_RE = re.compile(r"https?://\S+|www\.\S+|\S*[@#]\S+")   # URLs, e-mail addresses, handles, hashtags
+NAME_PARTICLES = set("van von de di da del della dos le la ten ter al el bin ibn".split())
+ARTICLES_AFTER_PARTICLE = set("der den dem la las los".split())   # "van der Berg", not "Garten der Zukunft"
+# Capitalised at the start of a sentence or in a heading, but not part of a name.
+NOT_IN_NAMES = set("""
+a an and are as at but by can do does for from get has have he her here his how i if in into is it its join meet
+more my new no not of on or our out she so subscribe follow watch check read see that the their then there these they
+this to today up us was we what when where which who why with you your founder host guest professor
+prof dr mr mrs ms about after all before between chapter episode part vs
+aber als am auf aus bei das dem den der des die ein eine einem einen einer er es für gast heute hier ich ihr im ist
+kapitel man mit nach nicht oder sie sind teil über um und unser unsere vom von vor warum was wenn wer wie wir zu zum zur
+con dans des du en est et la las le les los nous para por pour que qui sur un una une y
+""".split())
+ROLES = {"CEO", "CTO", "CFO", "COO"}
+
+
+def _never_in_name(word):
+    """NOT_IN_NAMES, but an acronym like "MIT" is not the German "mit"."""
+    return word in ROLES or (word.lower() in NOT_IN_NAMES and (len(word) == 1 or not word.isupper()))
+
+
+def _names_in(line, common):
+    """Runs of capitalised words in one line. `common` holds the words written in lower case
+    elsewhere: in a Title Case heading, where capitals say nothing, those are no part of a name."""
+    words = list(NAME_WORD_RE.finditer(line))
+    heading = all(w.group()[0].isupper() or w.group() in NOT_IN_NAMES | NAME_PARTICLES for w in words)
+    names, run, end = [], [], None
+
+    def close():
+        while run and run[-1] in NAME_PARTICLES | ARTICLES_AFTER_PARTICLE:
+            run.pop()
+        capitals = [w for w in run if w not in NAME_PARTICLES | ARTICLES_AFTER_PARTICLE]
+        name = " ".join(run)
+        if (2 <= len(capitals) <= MAX_NAME_WORDS and len(name) <= MAX_NAME_CHARS
+                and any(c.islower() for w in capitals for c in w)):
+            names.append(name)
+        run.clear()
+
+    for match in words:
+        if end is not None and line[end:match.start()].strip(" \t\xa0"):
+            close()
+        end = match.end()
+        word = re.sub(r"['’]s$", "", match.group())
+        capital = re.sub(r"^[a-z]{1,3}[-'’]", "", word)[:1].isupper()
+        particle = word in NAME_PARTICLES or (word in ARTICLES_AFTER_PARTICLE and run and run[-1] in NAME_PARTICLES)
+        if capital and not _never_in_name(word) and not (heading and word.lower() in common):
+            run.append(word)
+            if word != match.group():   # "Mira Holloway's Garden": the name ends here
+                close()
+        elif run and particle:
+            run.append(word)
+        else:
+            close()
+    close()
+    return names
+
+
+def names_line(title, desc_html, chapters):
+    """The YTDLP_NAMES line: capitalised multi-word names from the title, the chapter titles and
+    the description, in that order, each once, at most MAX_NAMES. The arguments are the values
+    of the YTDLP_TITLE, YTDLP_DESC_HTML and YTDLP_CHAPTERS lines, so a recorded output can be
+    given the line without a new fetch. Only words and single spaces get in, never a line break
+    or a control character. A guess from capital letters: some entries are no names."""
+    desc = html.unescape(re.sub(r"<[^>]*>", "", (desc_html or "").replace("<br>", "\n")))
+    texts = [title, *(c.get("title") for c in chapters or []), desc]
+    lines = [NOT_TEXT_RE.sub("|", line) for text in texts
+             for line in unicodedata.normalize("NFC", text or "").splitlines()]
+    common = {w for line in lines for w in NAME_WORD_RE.findall(line) if w.islower()}
+    names = {}
+    for line in lines:
+        for name in _names_in(line, common):
+            names.setdefault(name.lower(), name)
+    return "YTDLP_NAMES: " + ", ".join(list(names.values())[:MAX_NAMES])
 
 
 def _format_views(vc):
@@ -207,6 +292,7 @@ def main():
     print(f"YTDLP_VIEWS: {views}")
     print(f"YTDLP_DURATION: {duration}")
     print(f"YTDLP_DESC_HTML: {desc_html}")
+    print(names_line(data.get("title"), desc_html, chapters))
     print(f"YTDLP_CHAPTERS: {json.dumps(chapters)}")
     print(f"YTDLP_LANGUAGE: {_detect_language(data)}")
     write_sidecar(video_id, data)
