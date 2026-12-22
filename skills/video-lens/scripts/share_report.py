@@ -18,7 +18,8 @@ Errors on stderr: `ERROR:SHARE_<CODE>: <message>`; exit 2 for SHARE_TERMS, else 
 Local state:
   config   $XDG_CONFIG_HOME/video-lens/share.json   {"service_url", "terms_accepted", "offer", "install"}
   registry $XDG_DATA_HOME/video-lens/share/registry.json   one entry per share; the only place
-           manage keys are kept. A manage key is never printed.
+           manage keys are kept. A manage key is never printed. registry.lock beside it is held
+           while a run reads and rewrites the registry.
 """
 from __future__ import annotations
 
@@ -35,8 +36,15 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:   # Windows
+    fcntl = None
+    import msvcrt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from library import library_dir  # noqa: E402
@@ -157,6 +165,41 @@ def load_registry() -> list:
 
 def save_registry(shares: list) -> None:
     _write_json(registry_path(), {"shares": shares})
+
+
+@contextmanager
+def _registry_lock():
+    """An exclusive lock between runs; the system releases it when the holder exits. A file system
+    that cannot lock must not lose a new key, so the write then goes ahead without it."""
+    path = registry_path().with_name("registry.lock")
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            if fcntl:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            else:
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)   # gives up after 10 s
+            locked = True
+        except OSError:
+            locked = False
+        try:
+            yield
+        finally:
+            if locked and not fcntl:
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    finally:
+        os.close(fd)   # releases the flock
+
+
+@contextmanager
+def registry_update():
+    """The only way to change the registry: yields the shares as they are on disk now, to be
+    changed in place, and saves them. Never talk to the service inside."""
+    with _registry_lock():
+        shares = load_registry()
+        yield shares
+        save_registry(shares)
 
 
 def skill_version() -> str:
@@ -360,9 +403,8 @@ def cmd_report(args) -> int:
     if len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > BODY_LIMIT:
         raise ShareError("SHARE_INPUT", TOO_LARGE)
 
-    shares = load_registry()
     source = str(path)
-    existing = next((s for s in shares if s.get("source") == source), None)
+    existing = next((s for s in load_registry() if s.get("source") == source), None)
     mtime, size = _stat(path)
     now = int(time.time())
 
@@ -370,10 +412,11 @@ def cmd_report(args) -> int:
         resp = request("PUT", f"{base}/api/v1/shares/{existing['id']}", body,
                        key=existing.get("manageKey"), install=install)
         raise_for(resp, base)
-        existing.update(url=resp.body.get("url") or existing.get("url"), payload_sha=resp.body.get("sha"),
-                        updated=now, mtime=mtime, size=size, title=payload.get("title", ""))
-        save_registry(shares)
-        entry, action = existing, "updated"
+        entry = existing
+        entry.update(url=resp.body.get("url") or entry.get("url"), payload_sha=resp.body.get("sha"),
+                     updated=now, mtime=mtime, size=size, title=payload.get("title", ""))
+        with registry_update() as shares:   # not put back when another run revoked it meanwhile
+            shares[:] = [entry if s["id"] == entry["id"] else s for s in shares]
     else:
         resp = request("POST", f"{base}/api/v1/shares", body, install=install)
         raise_for(resp, base)
@@ -384,17 +427,19 @@ def cmd_report(args) -> int:
         entry = {"id": r["id"], "url": r["url"], "manageKey": r["manageKey"], "source": source,
                  "payload_sha": r.get("sha"), "created": now, "updated": now, "mtime": mtime,
                  "size": size, "title": payload.get("title", "")}
-        shares.append(entry)
-        save_registry(shares)   # the new key is on disk before the old link goes
-        action = "created"
+        with registry_update() as shares:   # the new key is on disk before the old link goes
+            shares.append(entry)
         if existing:
             _delete_quietly(base, existing)
-            shares = [s for s in load_registry() if s.get("id") != existing["id"]]
-            save_registry(shares)
-            action = "replaced"
+            _forget_share(existing["id"])
     out(f"SHARE_URL: {entry['url']}")
     out(f"SHARE_ID: {entry['id']}")
     return 0
+
+
+def _forget_share(share_id: str) -> None:
+    with registry_update() as shares:
+        shares[:] = [s for s in shares if s["id"] != share_id]
 
 
 def _delete_quietly(base: str, share: dict) -> None:
@@ -470,14 +515,13 @@ def _find_share(target: str, shares: list) -> dict | None:
 def cmd_revoke(args) -> int:
     cfg = load_config()
     base = service_url(cfg)
-    shares = load_registry()
-    share = _find_share(args.target, shares)
+    share = _find_share(args.target, load_registry())
     if share is None:
         raise ShareError("SHARE_INPUT", "no share made on this machine matches that ID, link or report")
     resp = request("DELETE", f"{base}/api/v1/shares/{share['id']}", key=share.get("manageKey"))
     if resp.status != 401:   # 401: the service no longer has it, so it is gone either way
         raise_for(resp, base)
-    save_registry([s for s in load_registry() if s.get("id") != share["id"]])
+    _forget_share(share["id"])
     out(f"REVOKED: {share['id']}")
     return 0
 

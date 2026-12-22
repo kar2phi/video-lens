@@ -313,6 +313,76 @@ def test_list_empty(env):
     assert code == 0 and out.strip() == "SHARES: none"
 
 
+# ── concurrent runs ──────────────────────────────────────────────────────────
+
+# Runs the client in its own process, once the "go" file exists, and dawdles after every read of
+# the registry: without the lock each run then writes back the list it read before the others wrote.
+SLOW_CLIENT = """
+import os, sys, time
+sys.path.insert(0, sys.argv[1])
+import share_report as sr
+read = sr.load_registry
+def slow_read():
+    shares = read()
+    time.sleep(0.3)
+    return shares
+sr.load_registry = slow_read
+print("ready", flush=True)
+while not os.path.exists(sys.argv[2]):
+    time.sleep(0.01)
+sys.exit(sr.main(sys.argv[3:]))
+"""
+
+
+def run_at_once(tmp_path, *commands):
+    go = tmp_path / "go"
+    procs = [subprocess.Popen([sys.executable, "-c", SLOW_CLIENT, str(SCRIPTS), str(go), *map(str, c)],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for c in commands]
+    for p in procs:
+        assert p.stdout.readline() == "ready\n"
+    go.touch()
+    done = [(*p.communicate(timeout=30), p.returncode) for p in procs]
+    assert [code for _, _, code in done] == [0] * len(procs), done
+    return done
+
+
+def test_concurrent_runs_keep_every_manage_key(env, tmp_path):
+    """#17: new links, an update, a replacement and a revoke at the same moment."""
+    env.accept()
+    updated, replaced, revoked = (env.report(f"{n}.html") for n in ("updated", "replaced", "revoked"))
+    ids = {p: lines(env.run("report", p)[1], "SHARE_ID:")[0] for p in (updated, replaced, revoked)}
+    new = [env.report(f"new{i}.html") for i in range(3)]
+    done = run_at_once(tmp_path, *(["report", p] for p in new), ["report", updated],
+                       ["report", replaced, "--new-link"], ["revoke", revoked])
+    env.outputs += [text for out, err, _ in done for text in (out, err)]
+    entries = {s["id"]: s for s in env.registry()}
+    assert set(entries) == set(env.fake.state.shares)      # every live link can still be revoked
+    assert {s["source"] for s in entries.values()} == {os.path.realpath(p) for p in (*new, updated, replaced)}
+    assert ids[updated] in entries and ids[replaced] not in entries
+    for share_id in entries:
+        assert env.run("revoke", share_id)[0] == 0
+    assert env.fake.state.shares == {}
+
+
+def test_registry_lock_uses_msvcrt_without_fcntl(env, monkeypatch):
+    calls = []
+
+    class FakeMsvcrt:
+        LK_LOCK, LK_UNLCK = "lock", "unlock"
+
+        @staticmethod
+        def locking(_fd, mode, size):
+            calls.append((mode, size))
+
+    monkeypatch.setattr(sr, "fcntl", None)
+    monkeypatch.setattr(sr, "msvcrt", FakeMsvcrt, raising=False)
+    with sr.registry_update() as shares:
+        shares.append({"id": "A" * 22})
+        assert calls == [("lock", 1)]
+    assert calls == [("lock", 1), ("unlock", 1)]
+    assert [s["id"] for s in env.registry()] == ["A" * 22]
+
+
 # ── terms flow ───────────────────────────────────────────────────────────────
 
 def test_terms_flow(env):
