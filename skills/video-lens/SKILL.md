@@ -35,10 +35,10 @@ Each Bash call runs in a **fresh shell**: values read from one step's output do 
 
 ### 1. Preflight — video ID, language, duplicates
 
-If your harness told you this skill's base directory, run `python3 "<base directory>/scripts/preflight.py" -- "$USER_INPUT"`. Otherwise discover the scripts:
+If your harness told you this skill's base directory, run `python3 "<base directory>/scripts/preflight.py" -- "$USER_INPUT"`. Otherwise discover the scripts, in the home folders and then in the current project's:
 
 ```bash
-_sd=$(for d in ~/.agents ~/.claude ~/.copilot ~/.gemini ~/.cursor ~/.windsurf ~/.opencode ~/.codex; do [ -d "$d/skills/video-lens/scripts" ] && echo "$d/skills/video-lens/scripts" && break; done); [ -z "$_sd" ] && echo "Scripts not found — install from github.com/kar2phi/video-lens (see Bundled scripts below)" && exit 1; python3 "$_sd/preflight.py" -- "$USER_INPUT"
+_sd=$(for r in ~ "$PWD"; do for a in agents claude copilot gemini cursor windsurf opencode codex; do d="$r/.$a/skills/video-lens/scripts"; [ -d "$d" ] && echo "$d" && break 2; done; done); [ -z "$_sd" ] && echo "Scripts not found — install from github.com/kar2phi/video-lens (see Bundled scripts below)" && exit 1; python3 "$_sd/preflight.py" -- "$USER_INPUT"
 ```
 
 Substitute `$USER_INPUT` with the user's URL or ID as a single argument, followed by anything else they asked for in their own words — a transcript language, a focus, or both: `"https://youtu.be/<id> in Spanish"`, `"<id> focus on the pricing part"`. Preflight reads the language out of it.
@@ -51,6 +51,7 @@ Read the prefixed lines from stdout and keep them for later steps:
 - `SKILL_OUTDATED:` — a newer video-lens is out. Non-blocking: carry on, and after the report tell the user in one line and offer the update from `references/setup.md` §5. When the line shows `minimum:`, say this version is no longer supported and that sharing or fetching may fail until they update.
 - `LANG_CODE:` — the transcript language the user asked for; empty when they did not.
 - `EXTRA_REQUEST:` — the user's request, when it asks for more than a language (e.g. a focus). Honour it in Step 3. If it names a transcript language that `LANG_CODE` missed, pass that language's two-letter code as `LANG_CODE` in 2a.
+- `MORE_VIDEOS:` — the input linked other videos too. This run covers only `VIDEO_ID`: tell the user so now, and offer to run the others one at a time.
 - `CAPABILITIES:` — what this machine can run; it decides whether the local transcription fallback is offered, and `share` whether the final message offers a link.
 - `DUPLICATE_PATH:` — tell the user: "Note: an existing report for this video was found — `{filename}`. Proceeding with a fresh summary." This is non-blocking: do not ask the user to choose and do not stop. If the user replies asking for the existing report instead, run Step 5 with that path and stop.
 - `EXISTING_TAGS:` — the most common tags across saved reports, for Step 3. Absent on a fresh install; then invent tags normally.
@@ -222,8 +223,10 @@ bash "SCRIPTS_DIR/serve_report.sh" "OUTPUT_PATH" "LIBRARY_DIR"
 
 ### 6. Rebuild the index
 
+The gallery skill is looked for beside the running one first, then in the home folders:
+
 ```bash
-_gd=$(for d in ~/.agents ~/.claude ~/.copilot ~/.gemini ~/.cursor ~/.windsurf ~/.opencode ~/.codex; do [ -d "$d/skills/video-lens-gallery/scripts" ] && echo "$d/skills/video-lens-gallery/scripts" && break; done); [ -z "$_gd" ] && echo "WARNING: build_index.py not found — index not rebuilt" && exit 0; python3 "$_gd/build_index.py" --dir "LIBRARY_DIR" || echo "WARNING: index rebuild failed"
+_gd=$(for d in "SCRIPTS_DIR/../.." ~/.agents/skills ~/.claude/skills ~/.copilot/skills ~/.gemini/skills ~/.cursor/skills ~/.windsurf/skills ~/.opencode/skills ~/.codex/skills; do [ -d "$d/video-lens-gallery/scripts" ] && echo "$d/video-lens-gallery/scripts" && break; done); [ -z "$_gd" ] && echo "WARNING: build_index.py not found — index not rebuilt" && exit 0; python3 "$_gd/build_index.py" --dir "LIBRARY_DIR" || echo "WARNING: index rebuild failed"
 ```
 
 Index failure is non-fatal — continue to the final message.
@@ -240,7 +243,7 @@ When that line was seen, your final message is exactly: one short success line (
 
 If Step 1's `CAPABILITIES:` line lists `share`, end with one more line, exactly: `Want a shareable link? Say "share".` Never create a share link unless the user asks.
 
-**Exceptions** — also allowed: error reports per the table, the duplicate-report note from Step 1, a `LANG_WARN:` fallback note, and Step 6 index-rebuild warnings.
+**Exceptions** — also allowed: error reports per the table, the duplicate-report and other-videos notes from Step 1, a `LANG_WARN:` fallback note, and Step 6 index-rebuild warnings.
 
 ## Revisions and follow-up questions
 
@@ -273,6 +276,7 @@ Scripts emit structured error codes with the prefix `ERROR:` followed by a typed
 |---|---|
 | `ERROR:SHORTS_NOT_SUPPORTED`, `ERROR:INVALID_INPUT` | Report the message and stop. (`INVALID_INPUT` comes from preflight, or from `transcribe_local.py` for an unknown model size or missing audio file.) |
 | `ERROR:CAPTIONS_DISABLED`, `ERROR:NO_TRANSCRIPT`, `ERROR:IP_BLOCKED`, `ERROR:PO_TOKEN_REQUIRED` | Report the message, then offer the **Local transcription fallback**. Proceed only if the user agrees or already asked for local transcription; otherwise stop. |
+| `ERROR:LIVE_STREAM` | The video is live now or has not started. Report the message and stop. Do not offer the local transcription. |
 | `ERROR:LIBRARY_MISSING`, `ERROR:SETUP_*` | Follow `references/setup.md`: ask once, install on yes, then rerun from Step 1 with the same video. |
 | `ERROR:VIDEO_UNAVAILABLE`, `ERROR:AGE_RESTRICTED`, `ERROR:INVALID_VIDEO_ID`, `ERROR:TRANSCRIPT_FETCH_FAILED` | Report the message and stop. For `TRANSCRIPT_FETCH_FAILED`, offer the update in `references/setup.md` §4 first: an outdated library is the usual cause. |
 | `ERROR:REQUEST_BLOCKED`, `ERROR:NETWORK_ERROR` | Retry once. If `REQUEST_BLOCKED` persists, offer the **Local transcription fallback** instead of stopping; if `NETWORK_ERROR` persists, report and stop. |
