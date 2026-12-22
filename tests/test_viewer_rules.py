@@ -384,3 +384,33 @@ def test_the_embed_hides_annotations_and_keeps_youtubes_controls():
     src = _function_body(JS, "function embedSrc(")
     assert "&iv_load_policy=3" in src
     assert "controls=" not in src
+
+
+# ── #kp-<n>-play shows a Key Point and cues the video at its time (#247) ──
+
+def _hash_pattern():
+    return re.compile(re.search(r"var m = /(.+)/\.exec\(location\.hash\);", JS).group(1))
+
+
+@pytest.mark.parametrize("fragment,n,play", [("#kp-3-play", "3", True), ("#kp-12-play", "12", True), ("#kp-3", "3", False)])
+def test_key_point_fragments(fragment, n, play):
+    m = _hash_pattern().match(fragment)
+    assert m and m.group(1) == n and bool(m.group(2)) is play
+
+
+@pytest.mark.parametrize("fragment", ["#kp-0-play", "#kp-02-play", "#kp-x-play", "#kp-3-", "#kp-3-playx", "#kp-3&play", "#kp-play", "#t=3"])
+def test_other_fragments_do_nothing(fragment):
+    assert not _hash_pattern().match(fragment)
+
+
+def test_a_key_point_without_a_time_cues_nothing():
+    assert "cue: m[2] ? p.t : null" in _function_body(JS, "function hashedKeyPoint()")
+    assert JS.count("cue !== null) cue(") == 2   # on load and on hashchange
+
+
+def test_a_cue_never_loads_or_mutes_the_player():
+    """A click-to-load page contacts YouTube only after the click (ADR-0017)."""
+    cue = _function_body(JS, "function cue(t)")
+    assert "if (player.loaded()) player.seek(t);" in cue and "else startAt = t;" in cue
+    assert "load(" not in cue and "mute" not in cue
+    assert 'loadButton.addEventListener("click", function () { player.load(startAt || 0, true); });' in JS
