@@ -33,10 +33,10 @@ Each Bash call runs in a **fresh shell**: substitute `SCRIPTS_DIR` and `RUN_DIR`
 
 ### 1. Recommend
 
-If your harness told you this skill's base directory, run `python3 "<base directory>/scripts/recs.py" recommend -- "$USER_REQUEST"`. Otherwise, from the project folder (the skill may be installed there or in the home folder):
+If your harness told you this skill's base directory, run `python3 "<base directory>/scripts/recs.py" recommend -- "$USER_REQUEST"`. Otherwise discover the scripts, in the home folders and then in the current project's:
 
 ```bash
-_sd=$(for r in "$PWD" ~; do for a in agents claude copilot gemini cursor windsurf opencode codex; do d="$r/.$a/skills/video-lens-recs/scripts"; [ -d "$d" ] && echo "$d" && break 2; done; done); [ -z "$_sd" ] && echo "Scripts not found — install from github.com/kar2phi/video-lens" && exit 1; python3 "$_sd/recs.py" recommend -- "$USER_REQUEST"
+_sd=$(for r in ~ "$PWD"; do for a in agents claude copilot gemini cursor windsurf opencode codex; do d="$r/.$a/skills/video-lens-recs/scripts"; [ -d "$d" ] && echo "$d" && break 2; done; done); [ -z "$_sd" ] && echo "Scripts not found — install from github.com/kar2phi/video-lens" && exit 1; python3 "$_sd/recs.py" recommend -- "$USER_REQUEST"
 ```
 
 Substitute `$USER_REQUEST` with the user's request in their own words, e.g. `"what's new in AI this week"`. The script reads the topic and the time window from it. It asks YouTube slowly on purpose, two lookups at a time: expect roughly 1–3 minutes, more with many channels, and less when it repeats a request within 6 hours. Set the Bash timeout to 10 minutes.

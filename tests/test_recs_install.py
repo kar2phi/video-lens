@@ -75,10 +75,11 @@ def test_the_snippet_still_finds_a_home_install(machine, shell):
     assert f"SCRIPTS_DIR: {skills / 'video-lens-recs' / 'scripts'}\n" in r.stdout, r.stdout + r.stderr
 
 
-def test_the_project_install_wins_over_home(machine, shell):
+def test_a_home_install_wins_over_the_project(machine, shell):
+    """As in the other two skills: a checked-out repo must not replace an installed skill."""
     home, project, env = machine
-    install(home / ".agents", ["video-lens-recs"])
-    skills = install(project / ".claude", ["video-lens-recs"])
+    skills = install(home / ".agents", ["video-lens-recs"])
+    install(project / ".claude", ["video-lens-recs"])
     r = run(shell, snippet(), project, env)
     assert f"SCRIPTS_DIR: {skills / 'video-lens-recs' / 'scripts'}\n" in r.stdout, r.stdout + r.stderr
 
