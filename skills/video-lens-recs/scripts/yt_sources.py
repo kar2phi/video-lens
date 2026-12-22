@@ -32,6 +32,8 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
+import store
+
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
 REPLAY_ENV = "VIDEO_LENS_RECS_REPLAY"
@@ -65,9 +67,9 @@ def ytdlp_bin() -> str | None:
 
 
 def setup_hint() -> str:
-    """How to install yt-dlp: video-lens's setup.py when that skill sits next to this one."""
-    setup = pathlib.Path(__file__).resolve().parents[2] / "video-lens" / "scripts" / "setup.py"
-    if setup.is_file():
+    """How to install yt-dlp: video-lens's setup.py when that skill is installed."""
+    setup = store.find_script("video-lens", "setup.py")
+    if setup:
         return f'run: python3 "{setup}" yt-dlp (or brew install yt-dlp)'
     return "run: brew install yt-dlp (or pipx install yt-dlp)"
 # Search "upload date" filter: today / this week / this month / this year, videos only.

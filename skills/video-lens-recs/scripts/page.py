@@ -30,7 +30,6 @@ SECTION_TITLES = {
     "own": "From your channels",
     "beyond": "Beyond your subscriptions",
 }
-AGENT_DIRS = ("agents", "claude", "copilot", "gemini", "cursor", "windsurf", "opencode", "codex")
 
 
 class PicksError(Exception):
@@ -339,7 +338,7 @@ def find_template() -> pathlib.Path:
     local = pathlib.Path(__file__).resolve().parent.parent / "template.html"
     if local.exists():
         return local
-    for agent in AGENT_DIRS:
+    for agent in store.AGENT_DIRS:
         p = pathlib.Path.home() / f".{agent}" / "skills" / "video-lens-recs" / "template.html"
         if p.exists():
             return p
@@ -467,19 +466,8 @@ def page_path(run_dir: pathlib.Path, topic: str, date: str) -> pathlib.Path:
     return p
 
 
-def _sibling_script(skill: str, name: str) -> pathlib.Path | None:
-    here = pathlib.Path(__file__).resolve().parent.parent.parent / skill / "scripts" / name
-    if here.exists():
-        return here
-    for agent in AGENT_DIRS:
-        p = pathlib.Path.home() / f".{agent}" / "skills" / skill / "scripts" / name
-        if p.exists():
-            return p
-    return None
-
-
 def rebuild_index() -> str | None:
-    script = _sibling_script("video-lens-gallery", "build_index.py")
+    script = store.find_script("video-lens-gallery", "build_index.py")
     if not script or not (store.library_dir() / "manifest.json").exists():
         return None
     r = subprocess.run(["python3", str(script), "--dir", str(store.library_dir())],
@@ -489,7 +477,7 @@ def rebuild_index() -> str | None:
 
 def serve(path: pathlib.Path) -> tuple[list[str], str]:
     """Run video-lens's serve_report.sh; returns (output lines, page URL or '')."""
-    script = _sibling_script("video-lens", "serve_report.sh")
+    script = store.find_script("video-lens", "serve_report.sh")
     if not script:
         return [f"ERROR:SERVE_SCRIPT_MISSING install video-lens (npx skills add kar2phi/video-lens) "
                 f"to serve the page; it is saved at {path}"], ""
