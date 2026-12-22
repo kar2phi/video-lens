@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Share a video-lens report as an unlisted link (stdlib only).
 
-    share_report.py report PATH [--new-link]            create, or update the existing link
+    share_report.py report (PATH | VIDEO_ID | TITLE) [--new-link]
+                                                        create, or update the existing link
     share_report.py list                                own shares with visitors and loads, from the service
     share_report.py revoke (ID | URL | PATH)
     share_report.py terms [--accept]                    show the terms; record acceptance
@@ -13,17 +14,22 @@ only when the user asks. Output on stdout: `SHARE_URL: <url>`, `SHARE_ID: <id>`,
 distinct visitors and loads the page loads (bots and link previews are not counted), state is `current`,
 `outdated` (the report changed since), `removed:<reason>` (taken down by the operator, with one of
 the service's fixed reason codes) or `gone` (the service no longer knows the link).
+A video ID or (part of) a title finds the video's newest report in the library and prints its path
+as `REPORT: <path>`; a title of several videos prints `CANDIDATE: <video id> <date> <title>` for each
+and stops with SHARE_AMBIGUOUS.
 Errors on stderr: `ERROR:SHARE_<CODE>: <message>`; exit 2 for SHARE_TERMS, else 1.
 
 Local state:
   config   $XDG_CONFIG_HOME/video-lens/share.json   {"service_url", "terms_accepted", "offer", "install"}
   registry $XDG_DATA_HOME/video-lens/share/registry.json   one entry per share; the only place
-           manage keys are kept. A manage key is never printed.
+           manage keys are kept. A manage key is never printed. registry.lock beside it is held
+           while a run reads and rewrites the registry.
 """
 from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import http.client
 import json
 import os
@@ -32,15 +38,23 @@ import secrets
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:   # Windows
+    fcntl = None
+    import msvcrt
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from library import library_dir  # noqa: E402
-from share_payload import TEXT_LIMITED, SchemaError, validate_payload  # noqa: E402
+from share_payload import TEXT_LIMITED, SchemaError, clean_text, validate_payload  # noqa: E402
 
 DEFAULT_SERVICE_URL = "https://video-lens.org"
 BODY_LIMIT = 64 * 1024  # the contract's bodyLimit (041 F1.1)
@@ -56,6 +70,10 @@ META_RE = re.compile(r'<script type="application/json" id="video-lens-meta">(.*?
 DATA_RE = re.compile(r'<script type="application/json" id="video-lens-data">(.*?)</script>', re.S)
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
 URL_ID_RE = re.compile(r"/s/([A-Za-z0-9_-]{22})/?(?:[?#].*)?$")
+VIDEO_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
+REPORT_NAME_RE = re.compile(r"video-lens[_-]([A-Za-z0-9_-]{11})(?:_(.*))?\.html$")
+PATH_LIKE_RE = re.compile(r"[/~\\]|\.{1,2}[/\\]|[A-Za-z]:[/\\]")
+MAX_CANDIDATES = 10
 REASON_RE = re.compile(r"[a-z][a-z_]{0,31}")
 VERSION_RE = re.compile(r'^\s*version:\s*"?([^"\s]+)"?\s*$', re.M)
 
@@ -157,6 +175,41 @@ def load_registry() -> list:
 
 def save_registry(shares: list) -> None:
     _write_json(registry_path(), {"shares": shares})
+
+
+@contextmanager
+def _registry_lock():
+    """An exclusive lock between runs; the system releases it when the holder exits. A file system
+    that cannot lock must not lose a new key, so the write then goes ahead without it."""
+    path = registry_path().with_name("registry.lock")
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            if fcntl:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            else:
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)   # gives up after 10 s
+            locked = True
+        except OSError:
+            locked = False
+        try:
+            yield
+        finally:
+            if locked and not fcntl:
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    finally:
+        os.close(fd)   # releases the flock
+
+
+@contextmanager
+def registry_update():
+    """The only way to change the registry: yields the shares as they are on disk now, to be
+    changed in place, and saves them. Never talk to the service inside."""
+    with _registry_lock():
+        shares = load_registry()
+        yield shares
+        save_registry(shares)
 
 
 def skill_version() -> str:
@@ -296,6 +349,64 @@ def resolve_report(path: str) -> Path:
     return real
 
 
+def _words(text: str) -> str:
+    """Text as lower-case words, so that a title compares with a typed one and with a filename's slug."""
+    return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold()))
+
+
+def library_reports() -> list[dict]:
+    """The library's reports as {path, id, title}, newest first: those in the gallery's manifest, then,
+    by filename, those it does not list. The manifest is data: only files inside reports/ count."""
+    root = reports_dir()
+    found = {}
+    listed = _read_json(library_dir() / "manifest.json").get("reports")
+    for r in listed if isinstance(listed, list) else []:
+        if not (isinstance(r, dict) and isinstance(r.get("filename"), str) and isinstance(r.get("title"), str)):
+            continue
+        try:
+            path = Path(os.path.realpath(library_dir() / r["filename"]))
+            path.relative_to(root)
+            if not path.is_file():
+                continue
+        except (ValueError, OSError):
+            continue
+        video_id = r.get("videoId")
+        video_id = video_id if isinstance(video_id, str) and VIDEO_ID_RE.fullmatch(video_id) else ""
+        found[path] = {"path": path, "id": video_id, "title": r["title"]}
+    for path in root.glob("*video-lens*.html"):
+        m = REPORT_NAME_RE.search(path.name)
+        if m and path not in found and path.is_file() and not path.is_symlink():
+            found[path] = {"path": path, "id": m.group(1), "title": (m.group(2) or "").replace("_", " ")}
+    return sorted(found.values(), key=lambda r: r["path"].name, reverse=True)
+
+
+def find_report(target: str) -> Path:
+    """A path as given, or the newest report of the video with this ID or title."""
+    if PATH_LIKE_RE.match(target) or target.endswith(".html") or os.path.isfile(target):
+        return resolve_report(target)
+    reports = library_reports()
+    matches = [r for r in reports if r["id"] == target] if VIDEO_ID_RE.fullmatch(target) else []
+    wanted = _words(target)
+    if not matches and wanted:
+        matches = ([r for r in reports if _words(r["title"]) == wanted]
+                   or [r for r in reports if wanted in _words(r["title"])])
+    newest = {}   # one per video; a report without a video ID stands for itself
+    for r in matches:
+        newest.setdefault(r["id"] or r["path"], r)
+    if not newest:
+        raise ShareError("SHARE_INPUT", "no report in the library has this video ID or title")
+    if len(newest) > 1:
+        for r in list(newest.values())[:MAX_CANDIDATES]:
+            title = clean_text(" ".join(r["title"].split()))
+            out(f"CANDIDATE: {r['id'] or r['path']} {r['path'].name[:10]} {title}")
+        raise ShareError("SHARE_AMBIGUOUS", f"{len(newest)} videos in the library match this title; "
+                                            "name one by its video ID")
+    (match,) = newest.values()
+    path = next(r["path"] for r in reports if r["path"] == match["path"] or (r["id"] and r["id"] == match["id"]))
+    out(f"REPORT: {path}")
+    return path
+
+
 def read_payload(path: Path) -> dict:
     try:
         html = path.read_text(encoding="utf-8")
@@ -335,6 +446,29 @@ def _stat(path: Path) -> tuple[float | None, int | None]:
         return None, None
 
 
+def _payload_sha(path: Path) -> str | None:
+    """The service's hash of this report's payload (its `sha`), or None when it cannot be shared."""
+    try:
+        payload = validate_payload(read_payload(path))
+    except (ShareError, SchemaError):
+        return None
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def note_outdated(path: str) -> None:
+    """For the renderer, after it wrote `path`: say when a live link still shows other content
+    (#13). It knows only the registry, sends nothing and never fails the render."""
+    try:
+        source = os.path.realpath(path)
+        share = next((s for s in load_registry() if s.get("source") == source), None)
+        if (share and not share.get("dead") and isinstance(share.get("url"), str)
+                and share.get("payload_sha") != _payload_sha(Path(source))):
+            out(f"SHARE_OUTDATED: {share['url']} still shows the old version of this report")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 # ── commands ─────────────────────────────────────────────────────────────────
 
 def out(line: str) -> None:
@@ -344,7 +478,7 @@ def out(line: str) -> None:
 def cmd_report(args) -> int:
     cfg = load_config()
     base = service_url(cfg)
-    path = resolve_report(args.path)
+    path = find_report(args.path)
     payload = read_payload(path)
     try:
         validate_payload(payload)   # the service's own check, before anything is sent (038 B13)
@@ -360,20 +494,22 @@ def cmd_report(args) -> int:
     if len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > BODY_LIMIT:
         raise ShareError("SHARE_INPUT", TOO_LARGE)
 
-    shares = load_registry()
     source = str(path)
-    existing = next((s for s in shares if s.get("source") == source), None)
+    existing = next((s for s in load_registry() if s.get("source") == source), None)
     mtime, size = _stat(path)
     now = int(time.time())
 
     if existing and not args.new_link:
         resp = request("PUT", f"{base}/api/v1/shares/{existing['id']}", body,
                        key=existing.get("manageKey"), install=install)
+        if resp.body.get("error") in ("auth", "removed"):
+            _mark_dead({existing["id"]})
         raise_for(resp, base)
-        existing.update(url=resp.body.get("url") or existing.get("url"), payload_sha=resp.body.get("sha"),
-                        updated=now, mtime=mtime, size=size, title=payload.get("title", ""))
-        save_registry(shares)
-        entry, action = existing, "updated"
+        entry = existing
+        entry.update(url=resp.body.get("url") or entry.get("url"), payload_sha=resp.body.get("sha"),
+                     updated=now, mtime=mtime, size=size, title=payload.get("title", ""))
+        with registry_update() as shares:   # not put back when another run revoked it meanwhile
+            shares[:] = [entry if s["id"] == entry["id"] else s for s in shares]
     else:
         resp = request("POST", f"{base}/api/v1/shares", body, install=install)
         raise_for(resp, base)
@@ -384,17 +520,28 @@ def cmd_report(args) -> int:
         entry = {"id": r["id"], "url": r["url"], "manageKey": r["manageKey"], "source": source,
                  "payload_sha": r.get("sha"), "created": now, "updated": now, "mtime": mtime,
                  "size": size, "title": payload.get("title", "")}
-        shares.append(entry)
-        save_registry(shares)   # the new key is on disk before the old link goes
-        action = "created"
+        with registry_update() as shares:   # the new key is on disk before the old link goes
+            shares.append(entry)
         if existing:
             _delete_quietly(base, existing)
-            shares = [s for s in load_registry() if s.get("id") != existing["id"]]
-            save_registry(shares)
-            action = "replaced"
+            _forget_share(existing["id"])
     out(f"SHARE_URL: {entry['url']}")
     out(f"SHARE_ID: {entry['id']}")
     return 0
+
+
+def _forget_share(share_id: str) -> None:
+    with registry_update() as shares:
+        shares[:] = [s for s in shares if s["id"] != share_id]
+
+
+def _mark_dead(ids: set) -> None:
+    """Remember links the service no longer serves; their entries stay until the user revokes them."""
+    if any(s["id"] in ids and not s.get("dead") for s in load_registry()):
+        with registry_update() as shares:
+            for s in shares:
+                if s["id"] in ids:
+                    s["dead"] = True
 
 
 def _delete_quietly(base: str, share: dict) -> None:
@@ -446,6 +593,7 @@ def cmd_list(args) -> int:
         rows.append({"id": s["id"], "url": s.get("url", ""), "visitors": count("visitors"), "loads": count("loads"),
                      "updated": _day(info.get("updated") or s.get("updated")), "state": state,
                      "reason": info.get("reason"), "title": s.get("title", ""), "source": s.get("source", "")})
+    _mark_dead({r["id"] for r in rows if r["state"] == "gone" or r["state"].startswith("removed:")})
     for r in rows:
         title = " ".join(str(r["title"]).split())
         out(f"SHARE: {r['id']} {r['visitors']} {r['loads']} {r['updated']} {r['state']} {title}")
@@ -470,14 +618,13 @@ def _find_share(target: str, shares: list) -> dict | None:
 def cmd_revoke(args) -> int:
     cfg = load_config()
     base = service_url(cfg)
-    shares = load_registry()
-    share = _find_share(args.target, shares)
+    share = _find_share(args.target, load_registry())
     if share is None:
         raise ShareError("SHARE_INPUT", "no share made on this machine matches that ID, link or report")
     resp = request("DELETE", f"{base}/api/v1/shares/{share['id']}", key=share.get("manageKey"))
     if resp.status != 401:   # 401: the service no longer has it, so it is gone either way
         raise_for(resp, base)
-    save_registry([s for s in load_registry() if s.get("id") != share["id"]])
+    _forget_share(share["id"])
     out(f"REVOKED: {share['id']}")
     return 0
 
@@ -515,7 +662,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="share_report.py", description="Share a video-lens report as an unlisted link.")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("report", help="create a link, or update the existing one")
-    r.add_argument("path")
+    r.add_argument("path", metavar="report", help="its path, video ID or (part of) its title")
     r.add_argument("--new-link", action="store_true", help="make a fresh link and delete the old one")
     r.set_defaults(func=cmd_report)
     lst = sub.add_parser("list", help="own shares with visitors and loads")
@@ -533,12 +680,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _protect_ids(argv: list[str]) -> list[str]:
-    """A share ID is base64url and may start with "-"; keep argparse from reading it as a flag."""
-    if not argv or argv[0] != "revoke":
+    """A share or video ID may start with "-"; keep argparse from reading it as a flag."""
+    if not argv or argv[0] not in ("report", "revoke"):
         return argv
-    flags = [a for a in argv[1:] if a in ("-h", "--help")]
+    flags = [a for a in argv[1:] if a in ("-h", "--help") or (argv[0] == "report" and a == "--new-link")]
     rest = [a for a in argv[1:] if a not in flags and a != "--"]
-    return ["revoke", *flags, "--", *rest] if rest else argv
+    return [argv[0], *flags, "--", *rest] if rest else argv
 
 
 def main(argv: list[str] | None = None) -> int:

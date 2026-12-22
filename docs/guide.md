@@ -88,13 +88,16 @@ report is written in the same format.
 
 ## Sharing a report
 
-After a report is ready, say "share" to get an unlisted link to it. Nothing is uploaded unless
-you ask. Before the first share you see the terms and agree to them: anyone with the link can
+After a report is ready, say "share" to get an unlisted link to it. To share an older report,
+name it by its title or video ID ("share my report on …"). Nothing is uploaded unless you ask. Before the first share you see the terms and agree to them: anyone with the link can
 read the summary, the service operator may look at it and may remove it, and a random install
 ID plus a hashed IP address are used to limit abuse. What is uploaded is the summary itself
 (summary, takeaway, key points, outline, tags) and the video's facts (title, channel, duration,
 date, language), never the transcript or the video description. The shared page shows the
 video's title and channel as YouTube gives them, and counts its visitors and page loads.
+
+If you change a report after sharing it, its link keeps showing the old version until you say
+"share" again.
 
 Say "unshare" to revoke the link, "which reports are shared" to list your links with their
 visitors and page loads, and "stop offering links" to drop the closing "Want a shareable link?" line. The key that
@@ -166,7 +169,8 @@ to let Raycast control that terminal (macOS Automation permission).
   cannot download audio. Some videos also need [Deno](https://deno.com) (`brew install deno`).
 - **Port 8765 is busy.** Reports are served from `http://localhost:8765`. When another program
   holds that port, the run stops with `ERROR:SERVE_PORT_BUSY` and names it; stop it and run
-  again. A server that video-lens started earlier for the same folder is taken over.
+  again. A server that video-lens started earlier for the same folder is taken over. The server
+  answers only as `localhost` or `127.0.0.1` on that port, so other web sites cannot read your library.
 - **The report opened as a file** (`file://…`), so the video does not play: YouTube's player
   needs a web address. The page shows the command that serves the folder
   (`python3 -m http.server 8765 --bind 127.0.0.1 --directory …`) with a Copy button, and

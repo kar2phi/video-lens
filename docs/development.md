@@ -67,6 +67,7 @@ video-lens/
         update_check.py   ← once a day, tells the user when a newer video-lens is out (058)
         render_report.py
         serve_report.sh
+        library_server.py ← the local server serve_report.sh starts: http.server, for localhost only
         share_report.py   ← turns a report into an unlisted link, only on request
         share_payload.py  ← checks a report against the share service's limits
         transcribe_local.py ← local Whisper fallback (optional deps: mlx-whisper + ffmpeg)

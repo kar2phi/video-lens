@@ -1224,6 +1224,8 @@ def main():
         reject(f"ERROR:{e}")
 
     print(f"OUTPUT_PATH: {result}")
+    from share_report import note_outdated   # here: only this line of main() needs it
+    note_outdated(result)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,8 @@
 #
 # - Kills any previous video-lens server via PID file
 # - Takes over, or reuses, a server already on the port that serves this directory
-# - Starts python3 http.server in the file's directory (or explicit root)
+# - Starts library_server.py (http.server that answers only for localhost) in the
+#   file's directory (or explicit root)
 # - Prints HTML_REPORT: only once the report URL returns this exact file
 # - Opens the report in the default browser
 #
@@ -78,17 +79,30 @@ sys.exit(0 if s.connect_ex(("127.0.0.1", int(sys.argv[1]))) == 0 else 1)' "$PORT
 }
 
 # Exit 0 if the report URL returns 200 with exactly this report's bytes, i.e.
-# whoever answers on the port serves this run's file.
+# whoever answers on the port serves this run's file. With $1, ask for it under
+# that host name, as a web page would after DNS rebinding.
 serves_this_report() {
   python3 -c 'import sys, urllib.parse, urllib.request
-port, path, size = sys.argv[1], sys.argv[2], int(sys.argv[3])
+port, path, size, host = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
 url = "http://127.0.0.1:%s/%s" % (port, urllib.parse.quote(path))
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+request = urllib.request.Request(url, headers={"Host": host} if host else {})
 try:
-    with opener.open(url, timeout=1) as r:
+    with opener.open(request, timeout=1) as r:
         sys.exit(0 if r.status == 200 and len(r.read()) == size else 1)
 except Exception:
-    sys.exit(1)' "$PORT" "$URL_PATH" "$BYTES"
+    sys.exit(1)' "$PORT" "$URL_PATH" "$BYTES" "${1:-}"
+}
+
+# Exit 0 if command line $1 is a python http.server for exactly $SERVE_DIR: ours, or the
+# plain `python3 -m http.server` of video-lens 5.6 and older. What follows the directory
+# must be the end, an option or the port, so that "$SERVE_DIR-archive", "$SERVE_DIR copy"
+# and subdirectories do not match.
+serves_our_dir() {
+  [[ "$1" == *http.server* && "$1" == *" $SERVE_DIR"* ]] || return 1
+  local rest
+  rest=${1##*" $SERVE_DIR"}
+  [[ "$rest" =~ ^\ *$ || "$rest" =~ ^\ +-[-a-zA-Z] || "$rest" =~ ^\ +$PORT(\ |$) ]]
 }
 
 if [ $# -lt 1 ]; then
@@ -109,6 +123,7 @@ if [ "$BYTES" -lt 4096 ] || ! grep -q '</html>' "$HTML_PATH"; then
     exit 1
 fi
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PORT="${VIDEO_LENS_PORT:-8765}"
 if ! [[ "$PORT" =~ ^[0-9]{4,5}$ ]] || [ "$PORT" -lt 1024 ] || [ "$PORT" -gt 65535 ]; then
   echo "ERROR:SERVE_PORT_INVALID VIDEO_LENS_PORT must be a number from 1024 to 65535, got '$PORT'" >&2
@@ -151,7 +166,9 @@ fi
 # The PID file only tracks servers started with the same cache dir, so the port
 # can still be held by a server from another session or cache root. Then:
 # - a python http.server for OUR directory is taken over (killed and restarted),
-#   which keeps it tracked by the PID file;
+#   which keeps it tracked by the PID file and replaces an unprotected one;
+# - a server that returns this report under any host name is refused: a web page could
+#   read the library through it (DNS rebinding), and without a name it cannot be stopped here;
 # - any other server that already returns this report is reused. This covers a
 #   holder lsof cannot name (lsof is missing on Windows and minimal Linux). It
 #   also avoids starting a second listener: Windows lets that bind next to the
@@ -165,25 +182,26 @@ if port_in_use; then
   if [ -n "$LISTEN_PID" ]; then
     LISTEN_ARGS="$(proc_args "$LISTEN_PID")"
   fi
-  # Whole-word match on the directory: a substring match would also take over a
-  # server for "$SERVE_DIR-archive" or a subdirectory.
-  if [[ "$LISTEN_ARGS" == *http.server* && " $LISTEN_ARGS " == *" $SERVE_DIR "* ]]; then
+  HOLDER="an unidentified process"
+  if [ -n "$LISTEN_ARGS" ]; then
+    HOLDER="$LISTEN_ARGS"
+  elif [ -n "$LISTEN_PID" ]; then
+    HOLDER="pid $LISTEN_PID"
+  fi
+  if serves_our_dir "$LISTEN_ARGS"; then
     kill "$LISTEN_PID" 2>/dev/null || true
     # Wait (up to ~2s) for the port to actually be released before binding.
     for _ in 1 2 3 4 5 6 7 8 9 10; do
       port_in_use || break
       sleep 0.2
     done
+  elif serves_this_report rebind.invalid; then
+    echo "ERROR:SERVE_PORT_BUSY port $PORT is in use by $HOLDER, which serves this library but lets other web sites read it (probably a server from an older video-lens). Stop it, then rerun." >&2
+    exit 1
   elif serves_this_report; then
     REUSE=1
     echo "Reusing the server already on port $PORT; it serves this report." >&2
   else
-    HOLDER="an unidentified process"
-    if [ -n "$LISTEN_ARGS" ]; then
-      HOLDER="$LISTEN_ARGS"
-    elif [ -n "$LISTEN_PID" ]; then
-      HOLDER="pid $LISTEN_PID"
-    fi
     echo "ERROR:SERVE_PORT_BUSY port $PORT is in use by $HOLDER, which does not serve $SERVE_DIR. Stop it, then rerun." >&2
     exit 1
   fi
@@ -192,7 +210,7 @@ fi
 if [ "$REUSE" = 0 ]; then
   # Start HTTP server in background and detach it from this shell so it survives
   # after the skill command exits. Log stderr/stdout so failures can be diagnosed.
-  nohup python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$SERVE_DIR" \
+  nohup python3 "$SCRIPT_DIR/library_server.py" http.server "$PORT" --bind 127.0.0.1 --directory "$SERVE_DIR" \
     >"$SERVER_LOG" 2>&1 < /dev/null &
   SERVER_PID=$!
   echo "$SERVER_PID" > "$PID_FILE"
