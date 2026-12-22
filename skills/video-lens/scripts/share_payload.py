@@ -14,6 +14,8 @@ tests/share_contract.json) keep the two equal.
     SchemaError.field   the field name the Worker reports ("summary", "keyPoints", …)
     SchemaError.detail  a sentence for a person: "summary has 6412 of 6000 characters"
 """
+from __future__ import annotations
+
 import re
 import unicodedata
 

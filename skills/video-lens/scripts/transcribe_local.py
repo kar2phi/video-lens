@@ -12,6 +12,8 @@ Usage: python3 transcribe_local.py VIDEO_ID [--language LANG] [--model SIZE]
 has, for when YouTube blocks the download outright. VIDEO_ID stays required:
 the header block is still built from the video's public metadata.
 """
+from __future__ import annotations
+
 import argparse
 import datetime
 import pathlib

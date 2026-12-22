@@ -12,6 +12,8 @@ that whole tree on loopback:
 Paths are resolved on every call, so tests can point HOME / XDG_* at a temp dir.
 There is no watch-history file, by design (026 §5.6).
 """
+from __future__ import annotations
+
 import copy
 import datetime
 import json

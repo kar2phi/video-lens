@@ -15,6 +15,8 @@
 Every line the agent acts on is prefixed (RUN_DIR:, ERROR:CODE …). Errors go to stderr with
 exit status 1 and name the fix. Stdlib only, plus the yt-dlp CLI.
 """
+from __future__ import annotations
+
 import argparse
 import datetime
 import json

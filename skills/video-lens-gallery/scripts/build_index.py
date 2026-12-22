@@ -8,6 +8,8 @@ Scans DIR for *video-lens*.html files, extracts the embedded
 to --output (defaults to --dir). Also copies index.html to the output directory
 if it is not already present.
 """
+from __future__ import annotations
+
 import argparse
 import json
 import os

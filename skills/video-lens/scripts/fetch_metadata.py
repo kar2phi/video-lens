@@ -8,6 +8,8 @@ Besides the YTDLP_* lines it leaves a small sidecar, $XDG_CACHE_HOME/video-lens/
 block, and the duration in seconds and the language for the share data block, so the agent
 never has to copy them (026 §9.1; the R2 run directory will absorb this).
 """
+from __future__ import annotations
+
 import argparse
 import html
 import json

@@ -19,12 +19,16 @@ an older youtube-transcript-api or yt-dlp).
 Stdout on success:
     SETUP_OK: <package>==<version>, …
     VENV: <absolute path>
+    SETUP_SKIPPED: yt-dlp needs Python 3.10 or newer …   # only when this Python is older
 Stdout + exit 1 on failure:
     ERROR:SETUP_UNKNOWN_PACKAGE <name>
     ERROR:SETUP_PLATFORM <reason>
+    ERROR:SETUP_PYTHON <yt-dlp was the only package, and this Python is too old for it>
     ERROR:SETUP_VENV_FAILED <reason and the fix>
     ERROR:SETUP_INSTALL_FAILED <last lines of pip's output>
 """
+from __future__ import annotations
+
 import argparse
 import os
 import platform
@@ -43,6 +47,9 @@ PACKAGES = {
     "yt-dlp": "yt-dlp>=2026.8.19",
     "mlx-whisper": "mlx-whisper>=0.4",
 }
+# The scripts and youtube-transcript-api run on Python 3.9 (macOS's /usr/bin/python3). yt-dlp
+# dropped 3.9 with 2025.10.22 and 3.10 with 2026.10.26; on 3.10 pip takes the last release that fits.
+YTDLP_MIN_PYTHON = (3, 10)
 INSTALL_TIMEOUT_SECONDS = 900
 
 
@@ -55,7 +62,7 @@ def _venv_hint() -> str:
     if sys.platform.startswith("linux") and shutil.which("apt-get"):
         v = f"{sys.version_info.major}.{sys.version_info.minor}"
         return f"on Debian/Ubuntu install the venv module first: sudo apt install python{v}-venv"
-    return "install a Python 3.10+ that includes the venv module (e.g. brew install python)"
+    return "install a Python 3.9+ that includes the venv module (e.g. brew install python)"
 
 
 def ensure_venv(venv: pathlib.Path) -> str | None:
@@ -74,6 +81,21 @@ def ensure_venv(venv: pathlib.Path) -> str | None:
         detail = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["venv was not created"]
         return f"{detail[0]} — {_venv_hint()}"
     return None
+
+
+def python_version(venv: pathlib.Path) -> tuple[int, int]:
+    """(major, minor) of the venv's Python, or of this one before the venv exists. An existing
+    venv keeps the Python it was made with, whichever one runs this script."""
+    py = venv_python(venv)
+    if not py.exists():
+        return sys.version_info[:2]
+    r = subprocess.run([str(py), "-c", "import sys; print(*sys.version_info[:2])"],
+                       capture_output=True, text=True)
+    try:
+        major, minor = r.stdout.split()
+        return int(major), int(minor)
+    except ValueError:
+        return sys.version_info[:2]
 
 
 def installed_versions(py: pathlib.Path, dists: list[str]) -> list[str]:
@@ -100,12 +122,24 @@ def main() -> int:
                      f"{platform.system()} {platform.machine()}")
 
     venv = venv_dir()
+    names = list(dict.fromkeys(args.packages))
+    skipped = None
+    if "yt-dlp" in names:
+        found = python_version(venv)
+        if found < YTDLP_MIN_PYTHON:
+            skipped = (f"yt-dlp needs Python {'.'.join(map(str, YTDLP_MIN_PYTHON))} or newer, this is "
+                       f"{'.'.join(map(str, found))}: install a newer Python (e.g. brew install python), "
+                       f"delete {venv} if it exists and run setup again; reports work without yt-dlp")
+            names.remove("yt-dlp")
+            if not names:
+                return _fail("SETUP_PYTHON", skipped)
+
     err = ensure_venv(venv)
     if err:
         return _fail("SETUP_VENV_FAILED", err)
 
     py = venv_python(venv)
-    specs = [PACKAGES[n] for n in dict.fromkeys(args.packages)]
+    specs = [PACKAGES[n] for n in names]
     cmd = [str(py), "-m", "pip", "install", "--quiet", "--disable-pip-version-check"]
     if args.upgrade:
         cmd.append("--upgrade")
@@ -121,6 +155,8 @@ def main() -> int:
     dists = [s.split(">=")[0] for s in specs]
     print(f"SETUP_OK: {', '.join(installed_versions(py, dists))}")
     print(f"VENV: {venv}")
+    if skipped:
+        print(f"SETUP_SKIPPED: {skipped}")
     return 0
 
 

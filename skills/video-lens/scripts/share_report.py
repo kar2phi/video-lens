@@ -20,6 +20,8 @@ Local state:
   registry $XDG_DATA_HOME/video-lens/share/registry.json   one entry per share; the only place
            manage keys are kept. A manage key is never printed.
 """
+from __future__ import annotations
+
 import argparse
 import base64
 import http.client

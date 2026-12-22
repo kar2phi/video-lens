@@ -6,6 +6,8 @@ Usage: python3 fetch_transcript.py VIDEO_ID [LANG_PREF]
 On success it leaves $XDG_CACHE_HOME/video-lens/metadata/<VIDEO_ID>.transcript.json with the
 chosen track's language, from which render_report.py takes the report's language.
 """
+from __future__ import annotations
+
 import argparse
 import datetime
 import html as html_lib

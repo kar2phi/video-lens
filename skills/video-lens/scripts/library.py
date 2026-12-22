@@ -8,6 +8,8 @@ check and the share client read it here too, so they follow the same folder.
 Run as a script, it prints the path; the gallery skill, which runs no preflight,
 reads it that way. Stdlib only.
 """
+from __future__ import annotations
+
 import os
 import pathlib
 

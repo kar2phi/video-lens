@@ -36,6 +36,8 @@ report for the same video; it keeps that report's generation date and time.
 
 Discovers template.html via multi-agent path search.
 """
+from __future__ import annotations
+
 import argparse
 import html as html_lib
 import json

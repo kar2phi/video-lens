@@ -42,6 +42,8 @@ and continue from there. The user should not have to repeat the request.
 
 ## 3. If it fails
 
+- `ERROR:SETUP_PYTHON`, or a `SETUP_SKIPPED:` line after a successful install: this Python is
+  too old for yt-dlp. Relay the line once and carry on with the video: reports work without it.
 - `ERROR:SETUP_VENV_FAILED`: Python could not make the environment. Relay the message; it
   names the fix (on Debian or Ubuntu, `sudo apt install python3.X-venv`). Stop; the user runs
   that and asks again.

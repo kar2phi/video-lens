@@ -7,6 +7,8 @@ of `/channel/UC…` links. Watch history is never imported. A history file in th
 recognised (by name, or by peeking at its first bytes) and reported as ignored; its content
 is not parsed.
 """
+from __future__ import annotations
+
 import csv
 import datetime
 import html

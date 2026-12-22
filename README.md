@@ -51,7 +51,7 @@ nothing about you and never updates without asking
 
 | Needed for                                  | What                                                                |
 | ------------------------------------------- | ------------------------------------------------------------------- |
-| Running the skill                           | An agent that reads SKILL.md, Python 3, macOS or Linux (Windows is best effort) |
+| Running the skill                           | An agent that reads SKILL.md, Python 3.9 or newer, macOS or Linux (Windows is best effort) |
 | Fetching captions                           | `youtube-transcript-api`                                            |
 | Metadata, chapters, audio download          | `yt-dlp` 2026.8.19 or newer (older builds cannot download audio)    |
 | **Optional:** videos without captions       | `mlx-whisper` and `ffmpeg`, Apple Silicon only                      |

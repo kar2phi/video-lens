@@ -14,6 +14,8 @@ one video per channel.
 
 Note: tags will be empty for backfilled reports (cannot be generated retroactively).
 """
+from __future__ import annotations
+
 import argparse
 import concurrent.futures
 import json

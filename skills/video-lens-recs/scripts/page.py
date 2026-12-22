@@ -7,6 +7,8 @@ shows the following page from the same run, without fetching again. Everything a
 as a number or a link comes from candidates.json, so it cannot be hallucinated. Errors are
 one line each and name the fix.
 """
+from __future__ import annotations
+
 import datetime
 import html
 import json

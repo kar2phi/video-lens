@@ -4,6 +4,8 @@ Golden test: apart from that block, a rendered report is byte-identical to the r
 renderer wrote before the block existed (tests/golden/share_report.html, generatedAt masked).
 If a template change is intended, regenerate the golden file with that change and say so.
 """
+from __future__ import annotations
+
 import json
 import re
 import sys

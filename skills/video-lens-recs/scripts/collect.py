@@ -6,6 +6,8 @@ collect:   sources → hard filters → watched check → features → shortlist
 The model only ever sees the table this prints; candidates.json keeps the numbers the
 renderer turns into chips, so the model never copies a URL or a view count.
 """
+from __future__ import annotations
+
 import datetime
 import math
 import os

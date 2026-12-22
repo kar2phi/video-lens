@@ -3,6 +3,8 @@
 No I/O and no clock: callers pass `now` and the state they read. Every function here is
 unit-tested in tests/test_recs_scoring.py. Concept 026 §7 is the spec.
 """
+from __future__ import annotations
+
 import math
 import re
 import statistics

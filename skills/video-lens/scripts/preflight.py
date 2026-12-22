@@ -40,6 +40,8 @@ Stderr + non-zero exit on:
     ERROR:SHORTS_NOT_SUPPORTED <url>
     ERROR:INVALID_INPUT <reason>
 """
+from __future__ import annotations
+
 import argparse
 import json
 import os

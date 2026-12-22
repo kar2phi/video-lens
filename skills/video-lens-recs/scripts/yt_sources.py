@@ -13,6 +13,8 @@ Every network call goes through `_ytdlp` or `_http`, which add three things:
 Cookies are only ever passed as `--cookies-from-browser BROWSER` to the three personal feeds
 (subscriptions, recent watches, home feed). Public fetches never carry them.
 """
+from __future__ import annotations
+
 import concurrent.futures
 import datetime
 import hashlib
