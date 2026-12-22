@@ -370,3 +370,17 @@ def test_panel_roles_exist_only_while_the_tabs_show():
     panels = _function_body(JS, "var setPanels = function ()")
     assert '"tabpanel"' in panels and '"tab-read"' in panels and '"tab-outline"' in panels
     assert 'window.matchMedia("(max-width: 800px)")' in JS and "@media (max-width: 800px) {" in CSS
+
+
+# ── The player is YouTube's own: no second time display, no annotations (#20) ──
+
+def test_the_viewer_has_no_time_display_of_its_own():
+    assert 'id="clock"' not in SHELL and 'class="clock"' not in SHELL
+    assert '$("clock")' not in JS
+    assert not re.search(r"\.clock\b", CSS)
+
+
+def test_the_embed_hides_annotations_and_keeps_youtubes_controls():
+    src = _function_body(JS, "function embedSrc(")
+    assert "&iv_load_policy=3" in src
+    assert "controls=" not in src

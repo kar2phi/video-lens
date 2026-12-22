@@ -90,7 +90,7 @@
       tell("failed");
     }
     function embedSrc(start, autoplay) {
-      var src = "https://www.youtube-nocookie.com/embed/" + videoId + "?enablejsapi=1&rel=0&playsinline=1";
+      var src = "https://www.youtube-nocookie.com/embed/" + videoId + "?enablejsapi=1&rel=0&playsinline=1&iv_load_policy=3";
       if (/^https?:/.test(location.origin)) src += "&origin=" + encodeURIComponent(location.origin);
       if (autoplay) src += "&autoplay=1";
       if (start) src += "&start=" + Math.floor(start);
@@ -310,8 +310,6 @@
       else if (bottom > outlineEl.scrollTop + outlineEl.clientHeight) outlineEl.scrollTop = bottom - outlineEl.clientHeight + 8;
     }
     function paint(t) {
-      var d = total();
-      $("clock").textContent = player.ready() ? clock(t) + " / " + clock(d) : (d ? clock(d) : "");
       segs.forEach(function (s, i) {
         var done = i < active;
         s.seg.classList.toggle("done", done);
