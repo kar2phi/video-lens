@@ -53,8 +53,9 @@ nothing about you and never updates without asking
 | ------------------------------------------- | ------------------------------------------------------------------- |
 | Running the skill                           | An agent that reads SKILL.md, Python 3.9 or newer, macOS or Linux (Windows is best effort) |
 | Fetching captions                           | `youtube-transcript-api`                                            |
-| Metadata, chapters, audio download          | `yt-dlp` 2026.8.19 or newer (older builds cannot download audio)    |
-| **Optional:** videos without captions       | `mlx-whisper` and `ffmpeg`, Apple Silicon only                      |
+| **Optional:** chapters, description, richer metadata | `yt-dlp` (Python 3.10 or newer)                             |
+| Recommendations                             | `yt-dlp`                                                            |
+| **Optional:** videos without captions       | `mlx-whisper`, `ffmpeg` and `yt-dlp` 2026.8.19 or newer (older builds cannot download audio), Apple Silicon only |
 | **Optional:** yt-dlp edge cases             | [Deno](https://deno.com), only if yt-dlp fails on a video           |
 | **Optional:** install from a clone          | [Task](https://taskfile.dev) (`brew install go-task`)               |
 | **Optional:** run the tests                 | Task and [uv](https://docs.astral.sh/uv/) (`brew install uv`)       |
