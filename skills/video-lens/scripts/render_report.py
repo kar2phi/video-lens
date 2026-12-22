@@ -93,7 +93,7 @@ def _schema_help() -> str:
     return (
         "EXPECTED_KEYS=" + ",".join(sorted(EXPECTED_KEYS))
         + " REQUIRED_NONEMPTY=" + ",".join(REQUIRED_NONEMPTY)
-        + ' KEY_POINTS=[{"point","why","detail","t" (an OUTLINE t)}] OUTLINE=[{"t" (seconds),"title","detail"}]'
+        + ' KEY_POINTS=[{"point","why","detail","t" (an OUTLINE t)}] OUTLINE=[{"t" (a "12:34" stamp or seconds),"title","detail"}]'
         + " GENERATION_DATE optional (YYYY-MM-DD; defaults to today with --output-dir)"
     )
 

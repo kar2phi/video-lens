@@ -3,7 +3,7 @@ name: video-lens
 description: Fetch a YouTube transcript and generate an executive summary, key points, and timestamped topic list as a polished HTML report. Activate on YouTube URLs or requests like "summarize this video", "what's this about", "give me the highlights", "TL;DR this", "digest this video", "watch this for me", "I watched this and want a breakdown", or "make notes on this talk". Supports non-English videos, language selection, and yt-dlp enrichment for chapters, video description, and richer metadata. Falls back to local Whisper transcription when a video has no captions. Can turn a report into an unlisted link on requests like "share this report", "give me a link to this summary", "unshare", "revoke the link".
 license: MIT
 compatibility: "Requires Python 3.9+ and youtube-transcript-api; on first use the skill offers to install it (and yt-dlp) into its own venv, ~/.local/share/video-lens/venv, after asking. Recommended: yt-dlp (needs Python 3.10+) and deno for enriched metadata and chapters. Local transcription fallback (videos without captions) additionally requires mlx-whisper, ffmpeg, and yt-dlp >=2026.8.19 (Apple Silicon only) — older yt-dlp builds cannot download YouTube audio. macOS and Linux; Windows best-effort."
-allowed-tools: Bash Read Write
+allowed-tools: Bash Read Write WebSearch
 metadata:
   author: kar2phi
   version: "5.7"
@@ -71,6 +71,7 @@ python3 "SCRIPTS_DIR/fetch_transcript.py" -- "VIDEO_ID" "LANG_CODE"
 Read every transcript line. If the output was saved to a file because it was long, `Read` that file in 1500-line batches (`offset`/`limit`) from line 1 until every line is consumed — do not sample or stop early. If your view of the output was cut off without being saved, re-run the command with its stdout redirected to `transcript.txt` in the directory of `PAYLOAD_PATH`, then `Read` that file the same way. If the transcript is too long to read in full alongside the rest of your context, state the time range covered in the Summary (e.g. "covers the first 2h of a 3h video; later sections not summarised") — never imply full-video coverage.
 
 - `LANG_WARN:` — the requested language was unavailable and another track was used; add the `⚠ Requested language not available` suffix in Step 4.
+- `WORDS:` — the transcript's length, for the length rule in Step 3.
 - If HTML scraping failed, `TITLE:` may read `YouTube video <id>` and other fields may be empty — 2b usually fills the gaps.
 - Any `ERROR:` line follows the **Error Handling** table.
 
@@ -82,6 +83,7 @@ python3 "SCRIPTS_DIR/fetch_metadata.py" -- "VIDEO_ID"
 
 - `YTDLP_TITLE`, `YTDLP_CHANNEL`, `YTDLP_PUBLISHED`, `YTDLP_VIEWS`, `YTDLP_DURATION` — prefer these over 2a's HTML-scraped values. Copy the title **verbatim**; never re-type or clean it up.
 - `YTDLP_DESC_HTML` — the HTML-safe, linkified description, for Steps 3 and 4.
+- `YTDLP_NAMES` — names as the video's page spells them, for the Names rule in Step 3 (a guess from capital letters: some entries are no names).
 - `YTDLP_CHAPTERS` — a JSON array of `{"start_time": N, "title": "..."}`; when non-empty it anchors the Outline (Step 3).
 - `YTDLP_LANGUAGE` — the audio's primary language (`en`, not `en-US`); may be empty. Used only by the local fallback.
 - `ERROR:YTDLP_*` — non-fatal; see Error Handling.
@@ -110,34 +112,38 @@ Analyse the full transcript and produce a structured, high-signal summary design
 
 Produce these four sections:
 
-**Summary** — A 2–4 sentence TL;DR (see Length adjustments below).
+**Summary** — A 2–4 sentence TL;DR (see Length adjustments below), each sentence of about 25 words at most. Say what the video's points add up to; never list its topics ("it also covers…").
 
 - For opinion, analysis, interview, or essay videos: open with one sentence stating the creator's **central thesis, core argument, or guiding question**.
 - For instructional, how-to, or tutorial videos: open with the goal and what the video teaches or demonstrates.
 - Follow with 1–2 sentences on the key conclusion, recommendation, or practical outcome.
 - If the creator has a clear stance, caveat, or tone, end with one sentence capturing it.
 
-**Takeaway** — The single most important thing to take away, in 1–3 sentences. Name a concrete action, a non-obvious implication, or the one consequence worth remembering. The Summary states what the video argues or teaches; the Takeaway must say something the Summary does not. If the video's thesis IS the takeaway, push past it: name a specific scenario where it applies, or state what happens if you ignore it. For wide-ranging content (interviews, roundups), state the most consequential point or the one idea that changes how you'd act. This must reference the specific content of the video — not generic advice that could apply to any video on the topic. Never restate what the Summary already says.
+**Takeaway** — **One** idea, the most important thing to take away, in 1–3 sentences: a concrete action the speaker recommends, a non-obvious implication the video itself draws, or the one consequence worth remembering. Never two tips. The Summary states what the video argues or teaches; the Takeaway must say something that neither the Summary nor a Key Point's headline says. If the video's thesis IS the takeaway, push past it: name the scenario or consequence the speaker gives. For wide-ranging content (interviews, roundups), state the most consequential point or the one idea that changes how you'd act. This must reference the specific content of the video — not generic advice that could apply to any video on the topic.
 
-**Key Points** — What does the video **give** you, and what does it **mean**? Each bullet is a specific claim, fact, framework, or technique — with the analytical depth needed to understand why it matters. Write 3–8 bullets; content density determines the count within that range, not video length. Each Key Point has three parts:
+**Key Points** — What does the video **give** you, and what does it **mean**? Each bullet is a specific claim, fact, framework, or technique — with the analytical depth needed to understand why it matters. Write 3–10 of them: as many as the video has distinct, substantial ideas. Under 15 minutes rarely needs more than 5, and 10 is the ceiling for a long, dense video, not a target. Never merge two ideas to stay under the limit, and never pad to reach it. Order them as in the video (ascending `t`); only when the video jumps around, by its argument.
 
-- **point** — the core claim, concept, or term (a short headline).
-- **why** — one sentence on why it matters or what the viewer should understand from it. Optionally include *the speaker's own phrasing* when it adds colour or precision.
-- **detail** — a 2–4 sentence analytical paragraph: context, causality, connections to other ideas, implications, and the speaker's reasoning. It must add depth the headline cannot — do not merely expand the headline into a longer sentence.
-- **t** *(optional)* — the start time of the Outline section the point belongs to: copy that entry's `t` exactly. Leave it out when the point spans several sections.
+The speaker's explicit recommendations ("what to do") and their caveats about their own argument are never minor digressions: each goes into a Key Point or the Summary. So does the single most quotable line, in italics, word for word.
+
+Each Key Point has four parts:
+
+- **point** — **one** idea as a short headline: a claim, not a label ("Verification is the new bottleneck", not "Verification"). A headline that joins two claims with ";" or "and" is two points.
+- **why** — one sentence on why it matters, as the video presents it. Optionally include *the speaker's own phrasing* when it adds colour or precision.
+- **detail** — a 2–4 sentence analytical paragraph: the context, reasoning, examples and numbers the speaker gives for this one idea. It must add depth the headline cannot — do not merely expand the headline into a longer sentence.
+- **t** — the Outline section the point's detail comes from: copy that entry's `t` exactly. If it comes up in several, use the one where it is introduced or discussed most. If the detail needs two sections, it is two points.
 
 The detail is the default. Omit it only when the bullet is a discrete fact, metric, or procedural step that the headline already fully explains — not because analysis would be difficult, but because it would genuinely add nothing.
 
 Rules:
 - Include actual formulations, frameworks, and step-by-step procedures with enough detail to reproduce — `"I help [audience] achieve [benefit]"` is more useful than `"she presents a benefit-focused formula."` Concrete content, not abstractions.
 - When the video is a conversation or interview, prioritise the guest's most non-obvious opinions, facts, or anecdotes over thesis synthesis.
-- In `why` and `detail`, use `**bold**` for key facts and named concepts and `*italic*` for 1–2 phrases where the speaker's phrasing is especially revealing. No HTML: text is shown as written.
+- In `why` and `detail`, use `**bold**` for key facts and named concepts, `*italic*` for 1–2 especially revealing phrases copied word for word, and `` `code` `` for commands, file names and identifiers. No HTML: text is shown as written.
 - Each Key Point is self-contained — claim plus depth in a single entry. Each detail develops its own point; do not split depth across bullets.
 - Each Key Point must add substance beyond the Summary and Takeaway. Prioritise insight over inventory — no padding.
 
 **Outline** — A list of the major topics/segments with their start times. Each entry has three parts:
 
-1. **t** — the segment's start, in seconds (`[12:34]` in the transcript is `754`).
+1. **t** — where the segment starts: copy the transcript's stamp as written (`"12:34"`).
 2. **title** — a short, scannable label (3–8 words max, like a YouTube chapter title). This is always visible.
 3. **detail** — one sentence adding context, a key fact, or the segment's main takeaway. This is hidden by default and revealed when the user clicks the entry.
 
@@ -145,29 +151,30 @@ Rules:
 
 **Otherwise:** create one outline entry for each major topic shift or distinct segment in the video. Let the video's natural structure determine the number of entries (see Length adjustments below for typical ranges). Do not pad with minor sub-topics to hit a target count, and do not merge distinct topics to stay under a cap.
 
-**Tags** — 3–5 short, lowercase topic category labels for the index (e.g. "ai", "hardware", "machine learning", "economics", "history"). Think of these as broad genre/domain tags a viewer would use to filter a list. Rules: (1) prefer broader terms over narrower sub-categories — use "hardware" not "memory hardware"; (2) avoid overlap — do not emit two tags that are sub-topics of the same concept, e.g. use "llm" instead of both "llm engineering" and "context engineering"; (3) each tag must be meaningfully distinct from every other tag in the set; (4) prefer a tag from the `EXISTING_TAGS` list (from Step 1's preflight output) when one fits the video — invent a new tag only when nothing in that list matches, so the gallery's filter vocabulary stays consistent instead of fragmenting into near-duplicates. Bad example: `["hardware", "memory hardware", "llm engineering", "context engineering"]` → Good: `["hardware", "llm"]`. Separate from key-point keywords.
+**Tags** — 3–5 short, lowercase topic category labels for the index (e.g. "ai", "hardware", "machine learning", "economics", "history"), always in English. Think of these as broad genre/domain tags a viewer would use to filter a list. Rules: (1) prefer broader terms over narrower sub-categories — use "hardware" not "memory hardware"; (2) avoid overlap — do not emit two tags that are sub-topics of the same concept, e.g. use "llm" instead of both "llm engineering" and "context engineering"; (3) each tag must be meaningfully distinct from every other tag in the set; (4) prefer a tag from the `EXISTING_TAGS` list (from Step 1's preflight output) when one fits the video — invent a new tag only when nothing in that list matches, so the gallery's filter vocabulary stays consistent instead of fragmenting into near-duplicates. Bad example: `["hardware", "memory hardware", "llm engineering", "context engineering"]` → Good: `["hardware", "llm"]`. Separate from key-point keywords.
 
 #### Quality Guidelines
 
-- **Accuracy** — Only include information present in the transcript or the video description. Do not infer, speculate, or add external knowledge.
+- **Accuracy** — Only include information present in the transcript or the video description. Do not infer, speculate, or add external knowledge. Keep the speaker's certainty and causality: a "might" or "I think" stays one, a correlation stays a correlation, an estimate stays an estimate. Link two statements with "so", "because", "which is why" or "to …" only where the speaker links them; otherwise write two sentences. Make no claim or comparison wider than theirs, and say what a number measures.
+- **Who said what** — The transcript names no speakers, but captions often mark a change of speaker with `>>`. Before you credit a statement, go back to where that turn starts and settle whose turn it is: hosts also give tips, tell their own stories and hold their own views, and a short "100%" from the guest does not make them the guest's. When speakers disagree, say who holds which view. When you cannot tell who speaks, give the statement without a speaker. Name a speaker only where the transcript or the description identifies them; otherwise write "the host" or "a guest".
+- **Names** — Captions garble proper names, and spelling one correctly is not external knowledge. Take the spelling from `YTDLP_NAMES`, the title, the description and the chapters first, then use the one you are sure of. If you are still unsure of a name you want to use and have a web search tool, search for it with its context (e.g. the company): at most two searches per report, for spellings only. If it stays unclear, or you have no search tool, write the role ("HumanLayer's founder"). Never drop the person.
 - **Conciseness** — Two-tier contract: Key Point headlines + Summary should be scannable in 30 seconds; analytical paragraphs reward deeper engagement. Every sentence must earn its place.
 - **Faithfulness** — Preserve the creator's stance, tone, and emphasis. Do not editorialize or insert your own opinion.
 - **Structure** — Use the same formatting patterns (bold/italic, bullet structure) consistently across every report.
-- **Language fidelity** — Write in the transcript's language (its `LANG:` line). Do not translate, paraphrase into another language, or mix languages.
+- **Language fidelity** — Write in the transcript's language (its `LANG:` line), all but the tags. Do not translate, paraphrase into another language, or mix languages.
 - **Style** — Write in a clear, confident, information-dense style. Default to the tone of a sharp editorial summary rather than lecture notes: compact, insightful, and selective. If in doubt, include fewer points with better explanation rather than more points with shallow coverage.
 
 #### Length adjustments
 
-Scale the Summary, the Key Point detail paragraphs and the Outline to the video's length:
+The report is a fraction of the video: its text stays under about half the transcript's length (`WORDS:`). Under 5 minutes that means 3–4 Key Points, each with a one-sentence detail or none. Scale the rest to the video's length:
 
 | Video length | Summary | Key Point detail | Outline entries |
 |---|---|---|---|
+| Very short (<5 min) | 1–2 sentences | 0–1 sentence | 3–5 |
 | Short (<10 min) | 2 sentences | 2 sentences | 3–6 |
 | Medium (10–45 min) | 2–3 sentences | 2–3 sentences | 5–12 |
 | Long (45–90 min) | 3–4 sentences | 3–4 sentences | 8–15 |
 | Very long (>90 min) | 3–4 sentences | 3–4 sentences | 10–20 |
-
-The number of Key Points (3–8) follows the content's density, not the video's length.
 
 ### 4. Render the report
 
@@ -180,16 +187,26 @@ The number of Key Points (3–8) follows the content's density, not the video's 
 python3 "SCRIPTS_DIR/render_report.py" --payload-file "PAYLOAD_PATH" --output-dir "LIBRARY_DIR/reports/"
 ```
 
+   If the user asked for more Key Points than 10, add `--max-key-points N` with the number they want.
+
 3. Read the `OUTPUT_PATH: /absolute/path.html` line from stdout and keep the path for Step 5. `RENDER_WARN:` lines beside it need no action now. A `not shareable as is` warning comes back as an `ERROR:SHARE_*` line only if the user asks to share (**Sharing** step 8).
 
-Before you `Write`, check the payload against the rules that make the renderer reject a first render. A rejection means writing the whole payload again:
+**Self-check.** Before you `Write`, on every run, hold the draft against the transcript and fix what fails:
 
-- `KEY_POINTS` has 3–8 entries, and at least half of them have a `detail`.
+1. Every sentence, the Outline's too: find the lines it rests on. Is each hedge still there, each number about what they said it measures? Look at every "so", "because", "which is why" and "to …": does the speaker make that link? If not, cut it.
+2. Who said it: is each statement credited to the person whose turn it is in those lines, and each name spelled by the Names rule?
+3. Go through the transcript once more for the speaker's advice, their caveats about their own argument, the ideas they give a name, and their most quotable line. Each is in the Summary, the Takeaway or a Key Point; the Outline alone does not count.
+4. Each Key Point is one idea, none repeats another, and its `t` is the section its detail comes from.
+5. The Takeaway is one idea, and neither the Summary nor a Key Point's headline says it already. No Summary sentence lists topics.
+
+Then check the rules that make the renderer reject a first render, which means writing the whole payload again:
+
+- `KEY_POINTS` has 3–10 entries, and at least half of them have a `detail` (not asked for under 800 `WORDS`).
 - `OUTLINE` start times (`t`) increase from entry to entry and lie inside the video's duration.
 - `TAGS` has 3–5 entries.
 - `TAKEAWAY` does not repeat the `SUMMARY`'s phrasing.
 
-Payload fields (`python3 "SCRIPTS_DIR/render_report.py" --schema` prints the live required set):
+Payload fields (`python3 "SCRIPTS_DIR/render_report.py" --schema` prints the required set and the Key Point limits; read it when you are unsure of one):
 
 | Key | Value |
 |---|---|
@@ -198,8 +215,8 @@ Payload fields (`python3 "SCRIPTS_DIR/render_report.py" --schema` prints the liv
 | `VIDEO_URL` | The full YouTube URL; the renderer checks it matches `VIDEO_ID`. |
 | `SUMMARY` | Plain text — the Summary from Step 3. |
 | `TAKEAWAY` | Plain text — the Takeaway from Step 3. |
-| `KEY_POINTS` | JSON array, one object per Step 3 Key Point: `{"point": "…", "why": "…", "detail": "…", "t": 754}`; `t` is optional and must equal the `t` of one `OUTLINE` entry. |
-| `OUTLINE` | JSON array, one object per entry: `{"t": 754, "title": "Short Title", "detail": "One sentence."}`. The renderer builds the links and the displayed times from `t`. |
+| `KEY_POINTS` | JSON array, one object per Step 3 Key Point: `{"point": "…", "why": "…", "detail": "…", "t": "12:34"}`; every `t` equals the `t` of one `OUTLINE` entry. |
+| `OUTLINE` | JSON array, one object per entry: `{"t": "12:34", "title": "Short Title", "detail": "One sentence."}`; with chapters, `t` is the chapter's `start_time`. The renderer builds the links and the displayed times from `t`. |
 | `DESCRIPTION_SECTION` | When `YTDLP_DESC_HTML` is non-empty: `<details class="description-details"><summary>YouTube Description</summary><div class="video-description">YTDLP_DESC_HTML</div></details>`. Otherwise `""` — the key is still required. |
 | `TAGS` | JSON array of 3–5 lowercase tags from Step 3, e.g. `["ai", "hardware"]`. |
 | `CHANNEL`, `DURATION`, `PUBLISH_DATE`, `VIEWS` | Plain text from 2b's `YTDLP_*` values, else 2a's; blank if both are missing. The renderer joins them into the meta line. |
@@ -209,7 +226,7 @@ Payload fields (`python3 "SCRIPTS_DIR/render_report.py" --schema` prints the liv
 | `SLUG_HINT` *(optional)* | A short ascii slug for the filename when the title has no ascii letters (e.g. CJK titles): `"ai_safety_talk"`. |
 | `GENERATION_DATE` *(optional)* | `YYYY-MM-DD`; omit and the renderer uses today. |
 
-All text is plain text, shown as written — no HTML; Key Points take `**bold**` and `*italic*`. Only `DESCRIPTION_SECTION` holds HTML: the wrapper above around `YTDLP_DESC_HTML`.
+All text is plain text, shown as written — no HTML; Key Points take the markup named in Step 3. Only `DESCRIPTION_SECTION` holds HTML: the wrapper above around `YTDLP_DESC_HTML`.
 
 **If the renderer rejects the payload**, its `ERROR:` line names the field and the fix: re-`Write` the whole payload with that fix and retry once.
 
@@ -248,6 +265,8 @@ If Step 1's `CAPABILITIES:` line lists `share`, end with one more line, exactly:
 ## Revisions and follow-up questions
 
 - **The user asks for a change** ("tighten the takeaway", "key point 3 is wrong"): re-`Write` the whole payload with the change to the same `PAYLOAD_PATH`, then render with `--replace "OUTPUT_PATH"` in place of `--output-dir …`, so the revision overwrites the report instead of adding a second file, and rerun Steps 5–6. End with the same final message as a first run: success line, URL, path, and the share line when `share` was listed. If the render printed `SHARE_OUTDATED: <url>`, put this line in place of the share line: `The shared link <url> still shows the old version. Say "share" to update it.` Update it only when the user says so. Never edit the rendered HTML — that bypasses the sanitiser. A re-run with another model is not a revision: it gets a new report.
+- **The user asks for a review** ("review it", "judge it"): run the self-check from Step 4 again against the transcript, list what fails, worst first, and offer one revision.
+- **The user asks to compare with another write-up** (a newsletter, a blog post): say which of its points the report covers, and offer a revision that adds what the transcript supports. Take name spellings from it, never facts that only it has.
 - **The user asks about the video** ("what did they say about X?"): answer from the transcript already in context and cite its `[M:SS]` timestamps. Do not re-run the pipeline.
 
 ## Sharing
@@ -291,4 +310,4 @@ Scripts emit structured error codes with the prefix `ERROR:` followed by a typed
 
 ## Bundled scripts
 
-Thirteen local scripts ship in `./scripts/`: `preflight.py`, `fetch_transcript.py`, `fetch_metadata.py`, `transcribe_local.py`, `render_report.py`, `serve_report.sh`, `library_server.py` (the local server it starts, for this machine only), `share_report.py`, `share_payload.py` (a module the renderer and `share_report.py` import), `setup.py` (first-run install), `venv_env.py` (finds video-lens's own venv), `update_check.py` (the once-a-day new-version check) and `library.py` (where the library lives: `VIDEO_LENS_DIR` or `~/Downloads/video-lens`), plus `references/setup.md` and `references/whisper-fallback.md`. No remote code is fetched at runtime. `setup.py` runs only after the user agrees and installs from PyPI into `~/.local/share/video-lens/venv`, never into the system Python. Network calls during a run: YouTube transcript and metadata fetches, and at most once a day `version.json` from this skill's GitHub repo (`update_check.py`; off with `VIDEO_LENS_NO_UPDATE_CHECK=1`). `share_report.py` is the only script that sends report content off the machine, and it runs only when the user asks to share. When the local-transcription fallback runs: audio download from YouTube via yt-dlp, and a one-time Whisper model download (~1.5 GB for medium) from Hugging Face. Network calls when the user views the report in their browser: the YouTube iframe API and Google Fonts CSS.
+Thirteen local scripts ship in `./scripts/`: `preflight.py`, `fetch_transcript.py`, `fetch_metadata.py`, `transcribe_local.py`, `render_report.py`, `serve_report.sh`, `library_server.py` (the local server it starts, for this machine only), `share_report.py`, `share_payload.py` (a module the renderer and `share_report.py` import), `setup.py` (first-run install), `venv_env.py` (finds video-lens's own venv), `update_check.py` (the once-a-day new-version check) and `library.py` (where the library lives: `VIDEO_LENS_DIR` or `~/Downloads/video-lens`), plus `references/setup.md` and `references/whisper-fallback.md`. No remote code is fetched at runtime. `setup.py` runs only after the user agrees and installs from PyPI into `~/.local/share/video-lens/venv`, never into the system Python. Network calls during a run: YouTube transcript and metadata fetches, at most once a day `version.json` from this skill's GitHub repo (`update_check.py`; off with `VIDEO_LENS_NO_UPDATE_CHECK=1`), and at most two web searches by the agent, if it has a search tool, for the spelling of a name the transcript garbled (the query holds that name and its context, e.g. a company). `share_report.py` is the only script that sends report content off the machine, and it runs only when the user asks to share. When the local-transcription fallback runs: audio download from YouTube via yt-dlp, and a one-time Whisper model download (~1.5 GB for medium) from Hugging Face. Network calls when the user views the report in their browser: the YouTube iframe API and Google Fonts CSS.

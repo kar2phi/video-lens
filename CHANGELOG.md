@@ -8,6 +8,19 @@ tagged from 5.5 on (`v5.5`). Earlier versions here track the `metadata.version` 
 carries its own version; it is called out wherever it moved. Each entry lists the commits
 it was reconstructed from.
 
+## [Unreleased]
+
+- **Reports stay closer to what was said.** Before writing, the agent checks its draft against the
+  transcript: hedges stay hedges, no cause is added, host and guest are kept apart, and the
+  speaker's own advice and caveats are in. The takeaway is one idea, Key Points follow the video and
+  each has a time link, and a video under 5 minutes gets a short report. Tags are always in English.
+  "Judge it" and "compare with <article>" run the same check on a finished report.
+- **Names spelled right.** Captions garble names. The agent takes the spelling from the video's
+  page, and if it has a web search tool may look up at most two names per report. This is a new
+  network call. Otherwise it writes the person's role.
+- **Up to 10 Key Points without asking.** A long, dense video may get 9 or 10; most reports stay
+  shorter.
+
 ## [5.7] — 2026-12-23
 
 - **Works with the Python your Mac already has.** All skill scripts run on Python 3.9, the

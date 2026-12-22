@@ -287,3 +287,14 @@ def test_schema_t_rule_matches_the_warning(tmp_path):
     assert r.returncode == 0
     consequence = rule.split("without one it is ")[1]
     assert r.stderr.count(consequence) == 2, r.stderr
+
+
+def test_skill_md_gives_the_limits_and_markup_of_the_renderer():
+    """#87: SKILL.md and the renderer disagreed, and the model believed SKILL.md."""
+    import render_report as rr
+    skill = (REPO_ROOT / "skills" / "video-lens" / "SKILL.md").read_text(encoding="utf-8")
+    assert f"Write {rr.KP_MIN}–{rr.KP_MAX} of them" in skill
+    assert f"- `KEY_POINTS` has {rr.KP_MIN}–{rr.KP_MAX} entries" in skill
+    rule = next(line for line in skill.splitlines() if line.startswith("- In `why` and `detail`, use"))
+    assert all(mark in rule for mark in ("`**bold**`", "`*italic*`", "`` `code` ``"))
+    assert "--max-key-points N" in skill and "--schema" in skill

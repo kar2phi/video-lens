@@ -205,6 +205,6 @@ def test_key_points_html_may_hold_a_time_link_to_its_own_video_only(tmp_path):
         assert exc.value.code == "RENDER_DISALLOWED_HTML"
 
 
-def test_skill_md_asks_for_the_optional_t():
+def test_skill_md_asks_for_a_t_on_every_key_point():
     skill = (ROOT / "skills" / "video-lens" / "SKILL.md").read_text(encoding="utf-8")
-    assert "**t** *(optional)* — the start time of the Outline section" in skill
+    assert "- **t** — the Outline section the point's detail comes from: copy that entry's `t` exactly." in skill

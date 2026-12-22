@@ -66,7 +66,13 @@ shares") if you want them gone: without the manage key a share can only be remov
 The agent fetches the transcript, writes the report and opens it at `http://localhost:8765/`.
 Add a transcript language or a focus in your own words: `/video-lens <url> in Spanish`,
 `/video-lens <url> focus on the pricing part`. Ask for a change afterwards ("tighten the
-takeaway") and the same report is re-rendered in place.
+takeaway") and the same report is re-rendered in place. "Judge it" checks the report against the
+transcript again and offers one revision; "compare with <link>" does it against a newsletter or
+blog post about the same video.
+
+Captions often misspell names. If your agent has a web search tool, it may look up at most two
+names per report; the search holds the name and its context, such as the company. Without one, the
+report gives the person's role when it can't be sure of the spelling.
 
 The report has an executive summary, the takeaway, key points with detail, a timestamped outline
 and the YouTube player beside it, which highlights the current section. Press `?` in a report for
