@@ -1,14 +1,16 @@
 """YouTube data sources for video-lens-recs: listings, RSS, search, the personal feeds and the
 optional Data API (026 §4, §5).
 
-Every network call goes through `_ytdlp` or `_http`, which add three things:
+Every network call goes through `_ytdlp` or `_http`, which add four things:
 
 - a 6-hour JSON cache for public fetches (never for the cookie feeds);
 - replay: with VIDEO_LENS_RECS_REPLAY=DIR every call is answered from DIR/<key>.json, so
   tests run offline and deterministically;
 - record: with VIDEO_LENS_RECS_RECORD=DIR live public responses are also written there.
   Cookie feeds are never recorded. With both set, a replay miss is fetched live and
-  recorded, which extends a fixture when the code starts asking for more.
+  recorded, which extends a fixture when the code starts asking for more;
+- a circuit breaker: the first sign that YouTube is throttling this connection ends yt-dlp for
+  the rest of the run (#39). Replayed answers neither trip it nor ask it.
 
 Cookies are only ever passed as `--cookies-from-browser BROWSER` to the three personal feeds
 (subscriptions, recent watches, home feed). Public fetches never carry them.
@@ -23,11 +25,14 @@ import os
 import pathlib
 import re
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+
+import store
 
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
@@ -37,6 +42,9 @@ NOW_ENV = "VIDEO_LENS_RECS_NOW"
 CACHE_TTL = 6 * 3600
 YTDLP_TIMEOUT = 90
 HTTP_TIMEOUT = 20
+# Bursts get a connection blocked sooner than the same calls spread out (#39).
+YTDLP_WORKERS = 2
+RSS_WORKERS = 8
 USER_AGENT = "Mozilla/5.0 (video-lens-recs)"
 API_BASE = "https://www.googleapis.com/youtube/v3/"
 
@@ -59,9 +67,9 @@ def ytdlp_bin() -> str | None:
 
 
 def setup_hint() -> str:
-    """How to install yt-dlp: video-lens's setup.py when that skill sits next to this one."""
-    setup = pathlib.Path(__file__).resolve().parents[2] / "video-lens" / "scripts" / "setup.py"
-    if setup.is_file():
+    """How to install yt-dlp: video-lens's setup.py when that skill is installed."""
+    setup = store.find_script("video-lens", "setup.py")
+    if setup:
         return f'run: python3 "{setup}" yt-dlp (or brew install yt-dlp)'
     return "run: brew install yt-dlp (or pipx install yt-dlp)"
 # Search "upload date" filter: today / this week / this month / this year, videos only.
@@ -73,6 +81,47 @@ class SourceError(Exception):
         super().__init__(f"{code} {detail}".strip())
         self.code = code
         self.detail = detail
+
+
+# YouTube refusing this connection, whatever was asked for. HTTP_429 is a feed's.
+THROTTLE_CODES = ("BOT_CHECK", "RATE_LIMITED", "IP_BLOCKED", "HTTP_429")
+THROTTLE_NOTE = ("YouTube is rate-limiting this connection, so the rest of this run's lookups were skipped and "
+                 "the results may be incomplete. Wait a few hours or switch network before trying again.")
+
+
+class Breaker:
+    """Which YouTube endpoints this run may still call. A yt-dlp block leaves the RSS feeds open:
+    they kept answering during one. A throttled feed closes both."""
+
+    def __init__(self):
+        self._ytdlp, self._feeds = threading.Event(), threading.Event()
+
+    @property
+    def ytdlp(self) -> bool:
+        return self._ytdlp.is_set()
+
+    @property
+    def feeds(self) -> bool:
+        return self._feeds.is_set()
+
+    def trip(self, code: str) -> None:
+        """Take a failed live call's code; anything but a throttling sign is ignored."""
+        if code in THROTTLE_CODES:
+            self._ytdlp.set()
+            if code == "HTTP_429":
+                self._feeds.set()
+
+    def reset(self) -> None:
+        self._ytdlp.clear()
+        self._feeds.clear()
+
+
+breaker = Breaker()     # one run is one process; recs.main resets it for in-process callers
+
+
+def throttled(res) -> bool:
+    """A result lost to throttling (refused or skipped), which THROTTLE_NOTE covers once for the run."""
+    return breaker.ytdlp and isinstance(res, SourceError) and res.code in ("SKIPPED", *THROTTLE_CODES)
 
 
 def now() -> float:
@@ -153,14 +202,16 @@ def classify_ytdlp_error(stderr: str) -> str:
     if "could not find" in s and "cookies database" in s or "operation not permitted" in s \
             or "permission denied" in s and "cookies" in s:
         return "COOKIES_UNREADABLE"
-    if "sign in to confirm" in s or "not a bot" in s:
+    if "not a bot" in s or "sign in to confirm" in s and "confirm your age" not in s:
         return "BOT_CHECK"
+    if "http error 429" in s or "too many requests" in s or "rate-limited" in s:
+        return "RATE_LIMITED"
+    if re.search(r"\bip( address)?\b[^.\n]{0,40}\bblocked", s):
+        return "IP_BLOCKED"
     if "login required" in s or "sign in" in s or "authentication" in s or "cookies are no longer valid" in s:
         return "SIGNED_OUT"
     if "http error 404" in s or "does not exist" in s or "this channel does not exist" in s:
         return "NOT_FOUND"
-    if "http error 429" in s or "too many requests" in s:
-        return "RATE_LIMITED"
     return "YTDLP_FAILED"
 
 
@@ -169,6 +220,8 @@ def _ytdlp(args, key, browser=None, mode="json", timeout=YTDLP_TIMEOUT):
     replayed = _replay(key)
     if replayed is not None:
         return replayed
+    if breaker.ytdlp:
+        raise SourceError("SKIPPED", "YouTube is rate-limiting this connection")
     exe = ytdlp_bin()
     if exe is None:
         raise SourceError("YTDLP_MISSING", f"yt-dlp not installed — {setup_hint()}")
@@ -182,6 +235,8 @@ def _ytdlp(args, key, browser=None, mode="json", timeout=YTDLP_TIMEOUT):
         raise SourceError("YTDLP_MISSING", f"yt-dlp not installed — {setup_hint()}")
     except subprocess.TimeoutExpired:
         raise SourceError("TIMEOUT", f"yt-dlp took over {timeout}s")
+    if r.returncode != 0:       # also after a partial answer, which is still used
+        breaker.trip(classify_ytdlp_error(r.stderr))
     if mode == "lines":
         if r.returncode != 0 and not r.stdout.strip():
             raise SourceError(classify_ytdlp_error(r.stderr), r.stderr.strip()[-300:])
@@ -201,12 +256,17 @@ def _http(url, key, personal=False, timeout=HTTP_TIMEOUT) -> str:
     replayed = _replay(key)
     if replayed is not None:
         return replayed
+    feed = not url.startswith(API_BASE)     # the Data API has its own quota per key
+    if feed and breaker.feeds:
+        raise SourceError("SKIPPED", "YouTube is rate-limiting this connection")
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace")[:2000] if e.fp else ""
+        if feed:
+            breaker.trip(f"HTTP_{e.code}")
         raise SourceError(f"HTTP_{e.code}", body)
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise SourceError("NETWORK_ERROR", str(e))
@@ -214,8 +274,9 @@ def _http(url, key, personal=False, timeout=HTTP_TIMEOUT) -> str:
     return data
 
 
-def fetch_many(fn, items, workers: int = 8) -> dict:
-    """Run fn(item) in parallel; returns {item: result or SourceError}."""
+def fetch_many(fn, items, workers: int = YTDLP_WORKERS) -> dict:
+    """Run fn(item) in parallel; returns {item: result or SourceError}. The default suits
+    yt-dlp calls; pass RSS_WORKERS for the feeds."""
     out = {}
     items = list(dict.fromkeys(items))
     if not items:

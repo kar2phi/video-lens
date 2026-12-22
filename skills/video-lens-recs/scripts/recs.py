@@ -200,7 +200,7 @@ def resolve_channel(target: str, run_dir: str | None = None) -> dict:
         try:
             lst = yt.channel_listing(t if t.startswith("@") else t, yt.Cache(store.cache_dir() / "sources"), limit=3)
         except SourceError as e:
-            raise CliError("CHANNEL_NOT_FOUND", f"{t}: {e.code}")
+            raise CliError("CHANNEL_NOT_FOUND", f"{t}: {yt.THROTTLE_NOTE if yt.throttled(e) else e.code}")
         if lst.get("channelId"):
             return {"id": lst["channelId"], "title": lst.get("channel", "")}
     raise CliError("CHANNEL_NOT_FOUND", f"{t!r}: give a list number, an @handle, a channel URL or its exact name")
@@ -604,6 +604,8 @@ def cmd_topics_propose(args) -> int:
         gone = [cid for cid in assigned if cid not in subs_ids and subs_ids]
         if gone:
             print(f"NO_LONGER_SUBSCRIBED: {', '.join(gone)}")
+    if yt.breaker.ytdlp:
+        print(f"WARN: {yt.THROTTLE_NOTE}")
     print("CHANNELS (id | title | subscribed | reports and their top tags | recent titles):")
     for cid, title, subscribed in channels:
         lst = listings.get(cid)
@@ -852,6 +854,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    yt.breaker.reset()
     if getattr(args, "request", None) and args.request[:1] == ["--"]:
         args.request = args.request[1:]
     try:

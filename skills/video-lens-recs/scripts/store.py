@@ -21,6 +21,7 @@ import os
 import pathlib
 import tempfile
 
+AGENT_DIRS = ("agents", "claude", "copilot", "gemini", "cursor", "windsurf", "opencode", "codex")
 DEFAULT_CONFIG = {
     "version": 2,
     "account": {"mode": "none", "browser": "firefox", "subscriptions_synced": "",
@@ -35,6 +36,14 @@ DEFAULT_CONFIG = {
 V1_DEFAULTS = {**DEFAULT_CONFIG, "defaults": {**DEFAULT_CONFIG["defaults"], "picks": 8}}
 TOPIC_FIELDS = ("label", "channels", "queries", "keywords", "exclude_keywords", "report_tags",
                 "languages", "window_days", "min_duration_min", "max_duration_min")
+
+
+def find_script(skill: str, name: str) -> pathlib.Path | None:
+    """Another video-lens skill's script: next to this skill (a project install has all of them
+    there), else in the home folders."""
+    roots = [pathlib.Path(__file__).resolve().parents[2]]
+    roots += [pathlib.Path.home() / f".{agent}" / "skills" for agent in AGENT_DIRS]
+    return next((p for r in roots if (p := r / skill / "scripts" / name).is_file()), None)
 
 
 def _xdg(var: str, default: str) -> pathlib.Path:

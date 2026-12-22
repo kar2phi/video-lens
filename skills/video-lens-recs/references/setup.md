@@ -57,7 +57,8 @@ the channels of their video-lens library, and topic searches.
 
 ## 2. Topics
 
-Run `recs.py topics propose`. It takes up to a minute for many channels and prints:
+Run `recs.py topics propose`. It looks up two channels at a time, roughly
+2–3 minutes per 100 channels (set the Bash timeout to 10 minutes), and prints:
 
 - `LIBRARY_TAGS`: the most common report tags, with counts;
 - `LIBRARY_LANGUAGES`: the languages of the user's reports;
