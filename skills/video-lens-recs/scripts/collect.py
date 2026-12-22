@@ -466,7 +466,7 @@ def collect(run_dir: pathlib.Path, history_provider=None) -> tuple[list[str], li
         for e in res["entries"]:
             _merge_candidate(pool, {**e, "source": src})
     if failed:
-        rss = yt.fetch_many(lambda c: yt.channel_rss(c, cache), failed)
+        rss = yt.fetch_many(lambda c: yt.channel_rss(c, cache), failed, workers=yt.RSS_WORKERS)
         still = []
         for cid in failed:
             res = rss.get(cid)
@@ -476,10 +476,14 @@ def collect(run_dir: pathlib.Path, history_provider=None) -> tuple[list[str], li
             src = "subs" if cid in topic_channels else "affinity"
             for e in res["entries"]:
                 _merge_candidate(pool, {**e, "source": src, "duration": None})
-        if still:
-            warns.append(f"{len(still)} channel(s) could not be listed (yt-dlp and RSS both failed)")
-        if len(failed) > len(still):
-            warns.append(f"{len(failed) - len(still)} channel(s) listed from RSS (no durations)")
+        # Channels lost to throttling are not counted here: the run's one note covers them.
+        named = [cid for cid in failed if not yt.throttled(results[cid])]
+        lost = [cid for cid in named if cid in still and not yt.throttled(rss[cid])]
+        if lost:
+            warns.append(f"{len(lost)} channel(s) could not be listed (yt-dlp and RSS both failed)")
+        from_rss = [cid for cid in named if cid not in still]
+        if from_rss:
+            warns.append(f"{len(from_rss)} channel(s) listed from RSS (no durations)")
 
     api = api_key(cfg)
     if "search" in req["sources"] or "api-search" in req["sources"]:
@@ -490,7 +494,7 @@ def collect(run_dir: pathlib.Path, history_provider=None) -> tuple[list[str], li
             _api_search(queries, window, api, settings, pool, warns, cache)
         else:
             res = yt.fetch_many(lambda q: yt.search(q, window, cache), queries)
-            bad = [q for q in queries if isinstance(res.get(q), SourceError)]
+            bad = [q for q in queries if isinstance(res.get(q), SourceError) and not yt.throttled(res[q])]
             for q in queries:
                 if isinstance(res.get(q), list):
                     for e in res[q]:
@@ -508,7 +512,8 @@ def collect(run_dir: pathlib.Path, history_provider=None) -> tuple[list[str], li
                 if scoring.on_topic(text, topic_keywords, profile_terms):
                     _merge_candidate(pool, e)
         except SourceError as e:
-            warns.append(f"home feed skipped ({e.code})")
+            if not yt.throttled(e):
+                warns.append(f"home feed skipped ({e.code})")
 
     all_candidates = len(pool)
     for c in pool.values():
@@ -554,13 +559,13 @@ def collect(run_dir: pathlib.Path, history_provider=None) -> tuple[list[str], li
 
     # ---- exact dates, views and descriptions from RSS ----
     rss_channels = list(dict.fromkeys(c["channelId"] for c in cands if c.get("channelId")))
-    rss = yt.fetch_many(lambda c: yt.channel_rss(c, cache), rss_channels)
+    rss = yt.fetch_many(lambda c: yt.channel_rss(c, cache), rss_channels, workers=yt.RSS_WORKERS)
     rss_by_video = {}
     for res in rss.values():
         if not isinstance(res, SourceError):
             for e in res["entries"]:
                 rss_by_video[e["videoId"]] = e
-    if rss and not rss_by_video:
+    if rss and not rss_by_video and not yt.breaker.feeds:
         warns.append("YouTube's RSS feeds did not answer: upload dates are approximate and the table has "
                      "no descriptions this run")
     for c in cands:
@@ -596,7 +601,8 @@ def collect(run_dir: pathlib.Path, history_provider=None) -> tuple[list[str], li
                     excluded["recently watched"] = len(gone)
                 cands = [c for c in cands if c["videoId"] not in matches]
         except SourceError as e:
-            warns.append(f"watched check skipped ({e.code}: {_hint(e.code)})")
+            if not yt.throttled(e):
+                warns.append(f"watched check skipped ({e.code}: {_hint(e.code)})")
 
     # ---- features ----
     baselines = {cid: scoring.channel_baseline(_uploads(lst, now)) for cid, lst in listings.items()}
@@ -630,6 +636,8 @@ def collect(run_dir: pathlib.Path, history_provider=None) -> tuple[list[str], li
         c["same_story_as"] = short[dups[i]]["n"] if i in dups else None
         c["similar_report"] = scoring.similar_report(c["title"], recent_titles, df=report_df, common=common)
 
+    if yt.breaker.ytdlp:
+        warns[:] = [yt.THROTTLE_NOTE] + [w for w in warns if w != yt.THROTTLE_NOTE]
     data = {
         "run": run_dir.name, "topic": key, "label": topic.get("label", key), "window_days": window,
         "mode": mode, "created": now, "counts": {**counts, "candidates": all_candidates,
@@ -697,6 +705,7 @@ HINTS = {
                           "Full Disk Access (System Settings → Privacy & Security)",
     "SIGNED_OUT": "sign in to YouTube in the browser, then say \"sync my YouTube\"",
     "BOT_CHECK": "YouTube asked for a bot check; try again later",
+    "SKIPPED": "not tried, because YouTube is rate-limiting this connection",
 }
 
 
@@ -742,7 +751,8 @@ def _api_search(queries, window, key, settings, pool, warns, cache):
         warns.append(f"Data API: {quota['search_calls']} search calls and {quota['list_units']} list units used today")
     except SourceError as e:
         # Nothing reaches the pool before every call has succeeded, so every query falls back.
-        warns.append(f"Data API search failed ({e.code}); used yt-dlp search instead")
+        warns.append(f"Data API search failed ({e.code})"
+                     + ("" if yt.breaker.ytdlp else "; used yt-dlp search instead"))
         res = yt.fetch_many(lambda q: yt.search(q, window, cache), queries)
         for q, r in res.items():
             if isinstance(r, list):
@@ -764,6 +774,9 @@ def sync_subscriptions(cfg: dict, warns: list, force: bool = False) -> int | Non
     try:
         channels = yt.subscriptions_live(acc.get("browser") or "firefox")
     except SourceError as e:
+        if yt.throttled(e):
+            warns.append(yt.THROTTLE_NOTE)
+            return None
         warns.append(f"subscriptions sync failed ({e.code}: {_hint(e.code)}); using the last good list")
         return None
     old = {c["id"] for c in store.load_subscriptions().get("channels", [])}
@@ -797,6 +810,10 @@ def format_table(data: dict, profile_text: str, run_dir: pathlib.Path) -> list[s
     out.append("")
     out.append(profile_text)
     out.append("")
+    if not data["candidates"] and yt.THROTTLE_NOTE in data["warnings"]:
+        out.append("NO_CANDIDATES: YouTube stopped answering before anything was found. Tell the user what the "
+                   "WARN line says and do not retry now. Do not write picks.json.")
+        return out
     if not data["candidates"]:
         out.append("NO_CANDIDATES: nothing new passed the filters. Tell the user, and suggest a longer window "
                    "(\"this month\") or more channels/queries for this topic. Do not write picks.json.")

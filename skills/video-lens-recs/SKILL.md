@@ -38,7 +38,7 @@ If your harness told you this skill's base directory, run `python3 "<base direct
 _sd=$(for d in ~/.agents ~/.claude ~/.copilot ~/.gemini ~/.cursor ~/.windsurf ~/.opencode ~/.codex; do [ -d "$d/skills/video-lens-recs/scripts" ] && echo "$d/skills/video-lens-recs/scripts" && break; done); [ -z "$_sd" ] && echo "Scripts not found — install from github.com/kar2phi/video-lens" && exit 1; python3 "$_sd/recs.py" recommend -- "$USER_REQUEST"
 ```
 
-Substitute `$USER_REQUEST` with the user's request in their own words, e.g. `"what's new in AI this week"`. The script reads the topic and the time window from it and takes 10–40 s.
+Substitute `$USER_REQUEST` with the user's request in their own words, e.g. `"what's new in AI this week"`. The script reads the topic and the time window from it. It asks YouTube slowly on purpose, two lookups at a time: expect roughly 1–3 minutes, more with many channels, and less when it repeats a request within 6 hours. Set the Bash timeout to 10 minutes.
 
 - `NEEDS_SETUP:` — no topics yet: go to **Setup**.
 - `SETUP_NEEDED: yt-dlp` — yt-dlp is missing, and most sources need it. Before anything else, relay the command in the line and ask once whether to run it (it installs into video-lens's own folder, not the system Python). On yes, run it and then this step again; on no, carry on and say results are limited.
