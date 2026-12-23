@@ -23,15 +23,13 @@ Manage and browse your saved video-lens reports.
 Find `video-lens/scripts` and `video-lens-gallery/scripts`. If your harness told you this skill's base directory, substitute it for `BASE_DIR`; otherwise run the block as it is, and it searches the home folders, then the current project's:
 
 ```bash
-_find() {
-  [ -d "BASE_DIR/../$1/scripts" ] && echo "BASE_DIR/../$1/scripts" && return
-  for r in ~ "$PWD"; do for a in agents claude copilot gemini cursor windsurf opencode codex; do
-    d="$r/.$a/skills/$1/scripts"; [ -d "$d" ] && echo "$d" && return
-  done; done
-}
-_sd=$(_find video-lens); _gd=$(_find video-lens-gallery)
-[ -z "$_sd" ] && echo "video-lens skill not found — install it first: npx skills add kar2phi/video-lens" && exit 1
-[ -z "$_gd" ] && echo "video-lens-gallery skill not found — install it first: npx skills add kar2phi/video-lens" && exit 1
+_sd="BASE_DIR/../video-lens/scripts"; _gd="BASE_DIR/../video-lens-gallery/scripts"
+for r in ~ "$PWD"; do for a in agents claude copilot gemini cursor windsurf opencode codex; do
+  [ -d "$_sd" ] || _sd="$r/.$a/skills/video-lens/scripts"
+  [ -d "$_gd" ] || _gd="$r/.$a/skills/video-lens-gallery/scripts"
+done; done
+[ -d "$_sd" ] || { echo "video-lens skill not found — install it first: npx skills add kar2phi/video-lens"; exit 1; }
+[ -d "$_gd" ] || { echo "video-lens-gallery skill not found — install it first: npx skills add kar2phi/video-lens"; exit 1; }
 echo "SCRIPTS_DIR: $_sd"; echo "GALLERY_DIR: $_gd"; echo "LIBRARY_DIR: $(python3 "$_sd/library.py")"
 ```
 

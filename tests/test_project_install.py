@@ -112,6 +112,13 @@ def test_the_gallery_finds_both_skills_in_the_project(world, shell, base, tmp_pa
                                "LIBRARY_DIR": os.path.realpath(home / "library")}
 
 
+def test_no_skill_text_uses_what_claude_code_replaces():
+    """Claude Code puts the words typed after a slash command in place of $0, $1, … and $ARGUMENTS,
+    so a shell snippet with a positional parameter reaches the agent broken."""
+    for path in sorted(SKILLS.glob("*/SKILL.md")):
+        assert re.findall(r"\$\{?(?:\d|ARGUMENTS)", path.read_text(encoding="utf-8")) == [], path.parent.name
+
+
 @pytest.mark.parametrize("shell", SHELLS)
 def test_the_gallery_names_the_missing_skill(world, shell):
     project, _, run = world
