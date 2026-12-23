@@ -125,3 +125,10 @@ def test_the_gallery_names_the_missing_skill(world, shell):
     install(project, ["video-lens-gallery"])
     r = run(shell, snippet("video-lens-gallery", "GALLERY_DIR: "))
     assert r.returncode == 1 and "video-lens skill not found" in r.stdout
+
+
+def test_the_compatibility_field_keeps_to_the_spec():
+    """The Agent Skills spec allows 500 characters; an installer may refuse a longer field."""
+    for path in sorted(SKILLS.glob("*/SKILL.md")):
+        m = re.search(r'^compatibility: "(.*)"$', path.read_text(encoding="utf-8"), re.M)
+        assert not m or len(m.group(1)) <= 500, f"{path.parent.name}: {len(m.group(1))}"
