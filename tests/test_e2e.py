@@ -1871,7 +1871,6 @@ def test_raycast_accepts_mobile_youtube_and_defaults_to_haiku_5_5():
     """024-B8: m.youtube.com is what the iOS share sheet emits and preflight
     already accepts it. A blank model is Haiku 5.5; the stale pins stay gone."""
     src = (REPO_ROOT / "tools" / "raycast-video-lens.sh").read_text(encoding="utf-8")
-    assert "(www|m)" in src
     assert "claude-opus-4-6" not in src and "claude-sonnet-4-6" not in src
     assert 'model="${2:-claude-haiku-5-5}"' in src
     # Still passed through verbatim, and omitted when blank (non-Claude agents).
@@ -1886,6 +1885,20 @@ def test_raycast_accepts_mobile_youtube_and_defaults_to_haiku_5_5():
     # strings it rewrites must exist in the script.
     assert '"${2:-claude-haiku-5-5}"' in taskfile and "${2:-claude-haiku-5-5}" in src
     assert '"blank = claude-haiku-5-5"' in taskfile and "blank = claude-haiku-5-5" in src
+
+
+def test_raycast_takes_the_hosts_preflight_takes():
+    """The script's URL check is a copy of preflight.py's host lists; run it on every host."""
+    src = (REPO_ROOT / "tools" / "raycast-video-lens.sh").read_text(encoding="utf-8")
+    check = re.search(r'^if (\[\[ ! "\$ytURL" =~ .*\]\]); then$', src, re.M).group(1)
+    import preflight
+    hosts = sorted(preflight.YOUTUBE_HOSTS | preflight.YOUTUBE_SHORT_HOSTS)
+
+    def refused(url):
+        return subprocess.run(["bash", "-c", f'ytURL="$1"; {check}', "_", url]).returncode == 0
+
+    assert len(hosts) >= 8 and [h for h in hosts if refused(f"https://{h}/watch?v=dQw4w9WgXcQ")] == []
+    assert refused("https://youtube.com.example/watch?v=dQw4w9WgXcQ") and refused("https://notyoutube.com/x")
 
 
 def test_raycast_prefers_cmux_then_iterm_then_terminal():

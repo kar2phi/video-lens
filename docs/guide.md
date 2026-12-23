@@ -73,7 +73,9 @@ and the YouTube player beside it, which highlights the current section. Press `?
 its keyboard shortcuts (playback speed, layout, navigation). Reports can be copied or downloaded
 as Markdown, and follow your system's dark mode until you pick a theme.
 
-Reports are saved under `~/Downloads/video-lens/reports/`.
+Reports are saved under `~/Downloads/video-lens/reports/`, or in `$VIDEO_LENS_DIR/reports/` when
+you set that variable ([README](../README.md#where-reports-are-saved)). The paths below show the
+default folder.
 
 ## Local transcription
 

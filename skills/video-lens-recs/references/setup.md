@@ -124,7 +124,7 @@ the main pipeline (SKILL.md Step 1).
      quota is used up, search falls back to yt-dlp.
 - **Channel ids for older reports:** the gallery's
   `backfill_meta.py --dir ~/Downloads/video-lens --channel-ids --lookup` adds channel ids to
-  reports made before video-lens stored them. Channel matching then no longer depends on
+  reports made before video-lens stored them (with `VIDEO_LENS_DIR` set, pass that folder). Channel matching then no longer depends on
   names.
 - **Summarize button:** when the video-lens Raycast script is installed
   (`task install-raycast`), the Recommendations page's *Summarize* opens it through a Raycast

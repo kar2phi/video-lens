@@ -74,7 +74,7 @@ Read the PROFILE (what this user already summarised on the topic) and every row 
 python3 "SCRIPTS_DIR/recs.py" render "RUN_DIR"
 ```
 
-It validates `picks.json`, writes the Recommendations page under `~/Downloads/video-lens/recs/`, updates the gallery index and serves the page on port 8765. On `ERROR:PICKS_*`, fix what it names, re-`Write` the whole `picks.json`, and rerun render once. `NOTE:` lines are informational.
+It validates `picks.json`, writes the Recommendations page to `recs/` in the video-lens library (`VIDEO_LENS_DIR`, or `~/Downloads/video-lens`), updates the gallery index and serves the page on port 8765. On `ERROR:PICKS_*`, fix what it names, re-`Write` the whole `picks.json`, and rerun render once. `NOTE:` lines are informational.
 
 ## Output to the user
 
@@ -128,4 +128,4 @@ When Step 1 prints `NEEDS_SETUP:`, or the user asks to set up, import a Takeout,
 
 ## Privacy and bundled scripts
 
-Read-only towards YouTube: nothing here subscribes, likes or writes history. Watch history is never imported. In live mode each run reads the IDs of the user's recent watches (about 40 per day of the window, at most 600) and checks its candidates against them in memory; the only thing written down is "watched" for a video this skill showed earlier. What you see, and so a hosted model's provider sees: the profile (titles, channels and tags of the user's recent reports on the topic) and the candidate table; during setup, their subscription list. Personal state stays in `~/.config/video-lens` and `~/.local/share/video-lens`, outside the served `~/Downloads/video-lens`. Scripts in `./scripts/`: `recs.py` (the CLI), `collect.py`, `page.py`, `scoring.py`, `store.py`, `takeout.py`, `yt_sources.py`; no remote code is fetched. Network: yt-dlp and RSS requests to YouTube, and the YouTube Data API when `YOUTUBE_API_KEY` is set.
+Read-only towards YouTube: nothing here subscribes, likes or writes history. Watch history is never imported. In live mode each run reads the IDs of the user's recent watches (about 40 per day of the window, at most 600) and checks its candidates against them in memory; the only thing written down is "watched" for a video this skill showed earlier. What you see, and so a hosted model's provider sees: the profile (titles, channels and tags of the user's recent reports on the topic) and the candidate table; during setup, their subscription list. Personal state stays in `~/.config/video-lens` and `~/.local/share/video-lens`, outside the served library. Scripts in `./scripts/`: `recs.py` (the CLI), `collect.py`, `page.py`, `scoring.py`, `store.py`, `takeout.py`, `yt_sources.py`; no remote code is fetched. Network: yt-dlp and RSS requests to YouTube, and the YouTube Data API when `YOUTUBE_API_KEY` is set.

@@ -19,8 +19,8 @@ if [[ -z "$ytURL" ]]; then
   ytURL="$(pbpaste)"
 fi
 
-# Mirrors preflight.py's YOUTUBE_HOSTS — m.youtube.com is what the iOS share sheet emits.
-if [[ ! "$ytURL" =~ ^https?://((www|m)\.)?(youtube\.com|youtu\.be)/ ]]; then
+# The hosts preflight.py takes (YOUTUBE_HOSTS, YOUTUBE_SHORT_HOSTS); a test compares them.
+if [[ ! "$ytURL" =~ ^https?://(((www|m|music)\.)?youtube\.com|(www\.)?(youtu\.be|youtube-nocookie\.com))/ ]]; then
   osascript -e "display dialog \"Invalid YouTube URL: $ytURL\" buttons {\"OK\"} default button 1"
   exit 1
 fi
