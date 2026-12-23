@@ -8,75 +8,67 @@ tagged from 5.5 on (`v5.5`). Earlier versions here track the `metadata.version` 
 carries its own version; it is called out wherever it moved. Each entry lists the commits
 it was reconstructed from.
 
-## [Unreleased]
+## [5.7] — 2026-12-23
 
+- **Works with the Python your Mac already has.** All skill scripts run on Python 3.9, the
+  `python3` macOS ships; before, they crashed there. yt-dlp itself needs Python 3.10 or newer; on
+  an older one the setup installs the rest and says so. Reports work without yt-dlp.
+- **Reports follow the video's own language.** Unless you ask for a language, the report is
+  written from captions in the language spoken in the video. A German video that also had
+  hand-made English captions used to get an English report.
+- **More links work, and the others say why not.** YouTube Music and `youtube-nocookie.com` links
+  are accepted, in the Raycast script too. A link to a whole playlist asks for one video, and a
+  live stream or premiere that is not over says so instead of blaming the captions. When you
+  paste several videos, the agent tells you which one it runs.
 - **Keep your reports where you want.** Set `VIDEO_LENS_DIR` to move the library (reports,
   gallery, Recommendations pages) out of `~/Downloads/video-lens`, for example into a notes
-  vault. The report run, the gallery, sharing, Recommendations and `task dev` all follow it;
-  unset, nothing changes.
-- **Prints as a document.** Printing a report (or saving it as PDF) shows the video's thumbnail
-  in place of the player, opens the outline, the key points and the video description, prints in
-  the light palette whatever the theme, and sets the section headings in bold black.
-- **Windows: the fetch scripts print their output again (#16).** On Windows, `os.execve` does
-  not replace the process, so switching to video-lens's venv ended the script with exit 0 and
-  no output. The scripts now run the venv's Python as a child, wait for it and pass on its exit
-  code. They also write UTF-8 on Windows, so an emoji or non-Latin text in a description or
-  transcript no longer crashes them with a cp1252 `UnicodeEncodeError`. macOS and Linux are
-  unchanged.
-- **Windows: the report opens, and the gallery builds.** Under Git Bash, Cygwin or WSL without
-  `xdg-open`, the report now opens in the default browser through `rundll32`, which takes the
-  URL as a plain argument, so no character in a path can run a command. The renderer and the
-  gallery scripts write UTF-8 on a Windows console, so `build_index.py` no longer stops on its
-  own "→" before it copies `index.html`.
-- **Recommendations: three fixes, and one section less.** `recs.py stats` counts a video
-  once, under the section it was first shown in, so a Top pick listed again no longer leaves the
-  Top figure; a video that was both summarised and watched counts once in "acted on". The live
-  watched check still records a watch for an earlier pick, and each run now drops the "watched"
-  rows an older version wrote for videos it never showed. The "Still waiting from last time"
-  section is gone: a pick you did not act on is shown once, and the list gives all its places to
-  new picks.
-- **A long video description ends on a whole line.** The description is still capped at 3,000
-  characters, but the cut lands on the last line break, with "…" on a line of its own, so a
-  chapter list no longer stops mid-line. A description that is one long paragraph is cut at a
-  space.
-- **Reports follow the video's own language.** Without a language in your request, the report
-  is written from captions in the language spoken in the video. A German video that also has
-  hand-made English captions used to get an English report (#54).
-- **More links work, and the others say why not.** YouTube Music links and
-  `youtube-nocookie.com/embed/` links are accepted. A link to a whole playlist asks for one
-  video, a live stream or a premiere that has not started says so instead of blaming the
-  captions, and when you paste several videos the agent tells you which one it runs (#16).
-- **Up to 10 Key Points.** A report may have 3 to 10 (before: 8), more when you ask for it. The
-  renderer warns about a Key Point without a time, no longer asks for long details on a very
-  short video, and `render_report.py --schema` prints the limits. The fetch scripts also print the
-  transcript's word count and the names found in the title, chapters and description (#69, #87).
+  vault. Unset, nothing changes.
 - **Links straight to a Key Point.** `#kp-3` at the end of a report's address opens its third Key
-  Point (#182). `#kp-3-play` also sets the video to that moment: a local report tries to play it,
-  a shared page waits for your click, since it loads nothing from YouTube before one (#247).
-- **Keyboard and screen readers.** Shortcuts work with Caps Lock or Shift, the arrow keys move
-  between the Read and Outline tabs, and `k` pauses a video that is still buffering (#21). The Key
-  Point numbers in the outline are read out as "Key Point 3" (#90).
-- **A calmer player bar.** The report's own clock is gone, since YouTube's player shows the time,
-  and the player no longer shows video annotations (#20). The button that switches between light and
-  dark is now called "Appearance" (#191).
-- **Share an older report** by its title or video ID, not only the one just made (#14).
-- **A changed report says its link is out of date.** After you revise a shared report, video-lens
-  tells you the link still shows the old version and offers to update it (#13).
-- **No lost share keys.** Two runs that share at the same time no longer overwrite each other's
-  record, which could leave a link nobody can revoke (#17).
+  Point. `#kp-3-play` also sets the video to that moment: a local report tries to play it, a
+  shared page waits for your click, since it loads nothing from YouTube before one.
+- **Sharing.** Share an older report by its title or video ID, not only the one just made. After
+  you change a shared report, video-lens tells you the link still shows the old version and
+  offers to update it. Two runs that share at the same moment no longer lose a key, which could
+  leave a link nobody can revoke.
 - **Other web sites cannot read your library.** The local server answers only for `localhost` and
   `127.0.0.1`. Before, a web page could reach it under a host name of its own (DNS rebinding). A
-  server still running from 5.6 is replaced at the next report (#52).
+  server still running from 5.6 is replaced at your next report.
 - **Recommendations are gentler with YouTube.** They make two yt-dlp lookups at a time instead of
-  eight and stop at the first sign of rate limiting, with one clear note and what was found so far.
-  A run takes roughly 1 to 3 minutes (#39). The agent may no longer write its own bulk YouTube
-  searches (#40).
-- **Works on Python 3.9**, the `python3` macOS ships. yt-dlp itself needs 3.10 or newer; on an older
-  Python the setup installs the rest and says so (#56). yt-dlp is optional for reports (#27).
-- **Skills installed into a project find each other**, not only those in your home folder (#57).
-- **Small fixes.** Links in a video's description no longer swallow the full stop or bracket after
-  them, and a payload that is not an object gets a clear error (#54). Local transcription takes only
-  an 11-character video ID and refuses anything else before it downloads.
+  eight and stop at the first sign of rate limiting, with one clear note and what was found so
+  far. A run now takes roughly 1 to 3 minutes. The agent is told not to write its own bulk YouTube
+  searches, which got connections blocked.
+- **Prints as a document.** Printing a report, or saving it as PDF, shows the video's thumbnail in
+  place of the player, opens every collapsed part and uses the light colours whatever the theme.
+
+With it: video-lens-gallery **2.4** and video-lens-recs **0.4**.
+
+### Changed
+
+- The report's own clock is gone, since YouTube's player shows the time, and the player no longer
+  shows video annotations. The button that switches between light and dark is called "Appearance".
+- Recommendations: the "Still waiting from last time" section is gone. A pick you did not act on is
+  shown once, and the list gives all its places to new picks.
+- Key Points: a report may have up to 10 (before: 8), so asking for nine or ten no longer counts as
+  an error, and very short videos no longer need a detail paragraph on half of them. Without such a
+  request, reports keep their usual 3 to 8.
+- From a clone: the Raycast script moved from `scripts/` to `tools/`, and `task test` runs through
+  [uv](https://docs.astral.sh/uv/).
+
+### Fixed
+
+- Keyboard and screen readers: shortcuts work with Caps Lock or Shift, the arrow keys move between
+  the Read and Outline tabs, `k` pauses a video that is still buffering, and the Key Point numbers
+  in the outline are read out as "Key Point 3" and are easier to tap on a phone.
+- Skills installed into a project find each other, not only those in your home folder.
+- Recommendations: `recs.py stats` counts a video once, under the section it was first shown in. The
+  live check records "watched" only for an earlier pick, and rows an older version wrote for
+  other videos are removed.
+- A long video description ends on a whole line instead of mid-line. Links in it no longer swallow
+  the full stop or bracket after them.
+- Windows (best effort): the fetch scripts print their output again, emoji and non-Latin text no
+  longer crash them, the report opens in the default browser, and the gallery builds.
+- Local transcription accepts only an 11-character video ID and refuses anything else before it
+  downloads. A payload that is not an object gets a clear error.
 
 ## [5.6] — 2026-11-15
 
