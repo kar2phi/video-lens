@@ -67,7 +67,7 @@ The agent fetches the transcript, writes the report and opens it at `http://loca
 Add a transcript language or a focus in your own words: `/video-lens <url> in Spanish`,
 `/video-lens <url> focus on the pricing part`. Ask for a change afterwards ("tighten the
 takeaway") and the same report is re-rendered in place. "Judge it" checks the report against the
-transcript again and offers one revision; "compare with <link>" does it against a newsletter or
+transcript again and offers one revision; "compare with this article" and a link does it against a newsletter or
 blog post about the same video.
 
 Captions often misspell names. If your agent has a web search tool, it may look up at most two
@@ -178,10 +178,12 @@ to let Raycast control that terminal (macOS Automation permission).
 - **Port 8765 is busy.** Reports are served from `http://localhost:8765`. When another program
   holds that port, the run stops with `ERROR:SERVE_PORT_BUSY` and names it; stop it and run
   again. A server that video-lens started earlier for the same folder is taken over. The server
-  answers only as `localhost` or `127.0.0.1` on that port, so other web sites cannot read your library.
+  answers only as `localhost` or `127.0.0.1` on that port, so other web sites cannot read your library
+  through it.
 - **The report opened as a file** (`file://…`), so the video does not play: YouTube's player
   needs a web address. The page shows the command that serves the folder
   (`python3 -m http.server 8765 --bind 127.0.0.1 --directory …`) with a Copy button, and
-  opens the served page by itself once the server answers. The gallery does the same.
+  opens the served page by itself once the server answers. The gallery does the same. That plain
+  server does not check which name it is asked under, so stop it (Ctrl+C) when you are done.
 - **YouTube Shorts** are not supported.
 - **Windows** is best effort: fixes are welcome, but it is not tested.

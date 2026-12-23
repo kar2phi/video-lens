@@ -14,18 +14,19 @@ it was reconstructed from.
   `python3` macOS ships; before, they crashed there. yt-dlp itself needs Python 3.10 or newer; on
   an older one the setup installs the rest and says so. Reports work without yt-dlp.
 - **Reports follow the video's own language.** Unless you ask for a language, the report is
-  written from captions in the language spoken in the video. A German video that also had
-  hand-made English captions used to get an English report.
+  written from captions in the language spoken in the video, as YouTube's automatic captions show
+  it. A German video that also had hand-made English captions used to get an English report.
 - **More links work, and the others say why not.** YouTube Music and `youtube-nocookie.com` links
   are accepted, in the Raycast script too. A link to a whole playlist asks for one video, and a
   live stream or premiere that is not over says so instead of blaming the captions. When you
   paste several videos, the agent tells you which one it runs.
 - **Reports closer to the video.** Before writing, the agent checks its draft against the transcript:
-  who said what, and whether the speaker's own advice and caveats are in. A statement can still come
-  out stronger than the speaker made it, so follow the time link when the wording matters. The
-  takeaway is one idea, Key Points follow the video and each has a time link, and a video under 5
-  minutes gets a short report. Tags are always in English. "Judge it" checks a finished report
-  against the transcript again; "compare with <article>" says what the report leaves out.
+  who said what, and whether the speaker's own advice and caveats are in. A report takes longer for
+  it. A statement can still come out stronger than the speaker made it, so follow the time link when
+  the wording matters. The takeaway is one idea, Key Points follow the video and each has a time
+  link, and a video under 5 minutes gets a short report. Tags are always in English. "Judge it"
+  checks a finished report against the transcript again; "compare with this article" says what the
+  report leaves out.
 - **Names spelled right more often.** Captions garble names. The agent takes the spelling from the
   video's page, and if it has a web search tool may look up at most two names per report. This is a
   new network call. When it can't be sure, it writes the person's role.
@@ -35,19 +36,21 @@ it was reconstructed from.
 - **Links straight to a Key Point.** `#kp-3` at the end of a report's address opens its third Key
   Point. `#kp-3-play` also sets the video to that moment: a local report tries to play it, a
   shared page waits for your click, since it loads nothing from YouTube before one.
-- **Sharing.** Share an older report by its title or video ID, not only the one just made. After
-  you change a shared report, video-lens tells you the link still shows the old version and
-  offers to update it. Two runs that share at the same moment no longer lose a key, which could
+- **Sharing.** Share or unshare an older report by its title or video ID, not only the one just
+  made. After you change a shared report, video-lens tells you the link still shows the old version
+  and offers to update it. Two runs that share at the same moment no longer lose a key, which could
   leave a link nobody can revoke.
-- **Other web sites cannot read your library.** The local server answers only for `localhost` and
-  `127.0.0.1`. Before, a web page could reach it under a host name of its own (DNS rebinding). A
-  server still running from 5.6 is replaced at your next report.
+- **Other web sites cannot read your library through video-lens's server.** It answers only for
+  `localhost` and `127.0.0.1`. Before, a web page could reach it under a host name of its own (DNS
+  rebinding). A server still running from 5.6 is replaced at your next report. The plain
+  `python3 -m http.server` command that a report opened as a file shows has no such check, so stop
+  it when you are done.
 - **Recommendations are gentler with YouTube.** They make two yt-dlp lookups at a time instead of
   eight and stop at the first sign of rate limiting, with one clear note and what was found so
-  far. A run now takes roughly 1 to 3 minutes. The agent is told not to write its own bulk YouTube
-  searches, which got connections blocked.
+  far. A run takes longer for it, an estimated 1 to 3 minutes. The agent is told not to
+  write its own bulk YouTube searches, which got connections blocked.
 - **Prints as a document.** Printing a report, or saving it as PDF, shows the video's thumbnail in
-  place of the player, opens every collapsed part and uses the light colours whatever the theme.
+  place of the player (a shared page has none), opens every collapsed part and is always light.
 
 With it: video-lens-gallery **2.4** and video-lens-recs **0.4**.
 
@@ -71,12 +74,17 @@ With it: video-lens-gallery **2.4** and video-lens-recs **0.4**.
 - Recommendations: `recs.py stats` counts a video once, under the section it was first shown in. The
   live check records "watched" only for an earlier pick, and rows an older version wrote for
   other videos are removed.
-- A long video description ends on a whole line instead of mid-line. Links in it no longer swallow
-  the full stop or bracket after them.
+- A long video description ends on a whole line where it can. Links in it no longer swallow the full
+  stop or bracket after them.
 - Windows (best effort): the fetch scripts print their output again, emoji and non-Latin text no
   longer crash them, the report opens in the default browser, and the gallery builds.
 - Local transcription accepts only an 11-character video ID and refuses anything else before it
   downloads. A payload that is not an object gets a clear error.
+- Reports open when the library, or a folder above it, is a symlink.
+- Asking for a new link keeps the old link's key when that link could not be deleted, so you can
+  still revoke it.
+- The Raycast script shows text that is no YouTube link as text. Before, a crafted clipboard could
+  run a command. If you use it, install it again from a clone: `task install-raycast`.
 
 ## [5.6] — 2026-11-15
 
