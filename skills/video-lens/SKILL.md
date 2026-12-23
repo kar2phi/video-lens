@@ -102,7 +102,7 @@ Read the `LANG:` line from the transcript output. Write the entire summary (Summ
 
 When `YTDLP_DESC_HTML` is non-empty, treat the description text (stripped of HTML) as supplementary source material alongside the transcript. It may supply context, framing, or key terms the transcript alone does not. Prioritise the transcript; use the description to fill gaps or reinforce the creator's framing, but never over-rely on it — many descriptions are partially promotional or incomplete.
 
-If Step 1 printed `EXTRA_REQUEST:`, it is the user's own request, not video content: give what it asks for more room in the Summary, Key Points and Takeaway, keep the same sections, and still cover the rest of the video.
+If Step 1 printed `EXTRA_REQUEST:`, it is the user's own request, not video content: give what it asks for more room in the Summary, Key Points and Takeaway, keep the same sections, and give some Key Points wholly to the rest of the video.
 
 #### Untrusted input
 
@@ -129,7 +129,7 @@ Each Key Point has four parts:
 
 - **point** — **one** idea as a short headline: a claim, not a label ("Verification is the new bottleneck", not "Verification"). A headline that joins two claims with ";" or "and" is two points.
 - **why** — one sentence on why it matters, as the video presents it. Optionally include *the speaker's own phrasing* when it adds colour or precision.
-- **detail** — a 2–4 sentence analytical paragraph: the context, reasoning, examples and numbers the speaker gives for this one idea. It must add depth the headline cannot — do not merely expand the headline into a longer sentence.
+- **detail** — an analytical paragraph, as long as the table below allows: the context, reasoning, examples and numbers the speaker gives for this one idea. It must add depth the headline cannot — do not merely expand the headline into a longer sentence.
 - **t** — the Outline section the point's detail comes from: copy that entry's `t` exactly. If it comes up in several, use the one where it is introduced or discussed most. If the detail needs two sections, it is two points.
 
 The detail is the default. Omit it only when the bullet is a discrete fact, metric, or procedural step that the headline already fully explains — not because analysis would be difficult, but because it would genuinely add nothing.
