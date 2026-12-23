@@ -8,19 +8,6 @@ tagged from 5.5 on (`v5.5`). Earlier versions here track the `metadata.version` 
 carries its own version; it is called out wherever it moved. Each entry lists the commits
 it was reconstructed from.
 
-## [Unreleased]
-
-- **Reports stay closer to what was said.** Before writing, the agent checks its draft against the
-  transcript: hedges stay hedges, no cause is added, host and guest are kept apart, and the
-  speaker's own advice and caveats are in. The takeaway is one idea, Key Points follow the video and
-  each has a time link, and a video under 5 minutes gets a short report. Tags are always in English.
-  "Judge it" and "compare with <article>" run the same check on a finished report.
-- **Names spelled right.** Captions garble names. The agent takes the spelling from the video's
-  page, and if it has a web search tool may look up at most two names per report. This is a new
-  network call. Otherwise it writes the person's role.
-- **Up to 10 Key Points without asking.** A long, dense video may get 9 or 10; most reports stay
-  shorter.
-
 ## [5.7] — 2026-12-23
 
 - **Works with the Python your Mac already has.** All skill scripts run on Python 3.9, the
@@ -33,6 +20,15 @@ it was reconstructed from.
   are accepted, in the Raycast script too. A link to a whole playlist asks for one video, and a
   live stream or premiere that is not over says so instead of blaming the captions. When you
   paste several videos, the agent tells you which one it runs.
+- **Reports closer to the video.** Before writing, the agent checks its draft against the transcript:
+  who said what, and whether the speaker's own advice and caveats are in. A statement can still come
+  out stronger than the speaker made it, so follow the time link when the wording matters. The
+  takeaway is one idea, Key Points follow the video and each has a time link, and a video under 5
+  minutes gets a short report. Tags are always in English. "Judge it" checks a finished report
+  against the transcript again; "compare with <article>" says what the report leaves out.
+- **Names spelled right more often.** Captions garble names. The agent takes the spelling from the
+  video's page, and if it has a web search tool may look up at most two names per report. This is a
+  new network call. When it can't be sure, it writes the person's role.
 - **Keep your reports where you want.** Set `VIDEO_LENS_DIR` to move the library (reports,
   gallery, Recommendations pages) out of `~/Downloads/video-lens`, for example into a notes
   vault. Unset, nothing changes.
@@ -61,9 +57,8 @@ With it: video-lens-gallery **2.4** and video-lens-recs **0.4**.
   shows video annotations. The button that switches between light and dark is called "Appearance".
 - Recommendations: the "Still waiting from last time" section is gone. A pick you did not act on is
   shown once, and the list gives all its places to new picks.
-- Key Points: a report may have up to 10 (before: 8), so asking for nine or ten no longer counts as
-  an error, and very short videos no longer need a detail paragraph on half of them. Without such a
-  request, reports keep their usual 3 to 8.
+- Key Points: a report may have up to 10 (before: 8), and more when you ask for it. Very short videos
+  no longer need a detail paragraph on half of them.
 - From a clone: the Raycast script moved from `scripts/` to `tools/`, and `task test` runs through
   [uv](https://docs.astral.sh/uv/).
 
