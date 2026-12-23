@@ -137,7 +137,15 @@ FILE="$(basename "$HTML_PATH_POSIX")"
 # Use explicit root if provided (tilde-expanded by caller), else fall back to heuristic
 if [ $# -ge 2 ]; then
   SERVE_DIR="$(cd "$2" && pwd)"
-  URL_PATH="${HTML_PATH_POSIX#${SERVE_DIR}/}"
+  URL_PATH="${HTML_PATH_POSIX#"$SERVE_DIR"/}"
+  if [ "$URL_PATH" = "$HTML_PATH_POSIX" ]; then
+    # The library is reached through a link (VIDEO_LENS_DIR may be one) and the renderer
+    # printed the resolved path: compare both folders resolved.
+    REAL_DIR="$(cd "$DIR" && pwd -P)"
+    REAL_ROOT="$(cd "$SERVE_DIR" && pwd -P)"
+    REAL_PATH="$REAL_DIR/$FILE"
+    URL_PATH="${REAL_PATH#"$REAL_ROOT"/}"
+  fi
 elif [[ "$(basename "$DIR")" == "reports" ]]; then
   SERVE_DIR="$(dirname "$DIR")"
   URL_PATH="reports/$FILE"

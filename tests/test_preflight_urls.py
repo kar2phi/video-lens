@@ -82,6 +82,22 @@ def test_a_second_video_is_named_and_is_not_a_request(run, text):
     assert "EXTRA_REQUEST" not in r.stdout
 
 
+@pytest.mark.parametrize("word", ["and", "or", "vs", "vs.", "und", "&"])
+def test_a_word_that_joins_two_links_is_no_language_and_no_request(run, word):
+    r = run(f"https://youtu.be/{VID} {word} https://youtu.be/{OTHER}")
+    assert lines(r, "MORE_VIDEOS") == [OTHER]
+    assert lines(r, "LANG_CODE") == [""] and "EXTRA_REQUEST" not in r.stdout
+
+
+@pytest.mark.parametrize("text,lang", [("pls", ""), ("the", ""), ("en", "en"), ("de", "de"), ("or", "or"), ("pt-br", "pt-br")])
+def test_a_lone_filler_word_is_no_language(text, lang):
+    assert preflight.parse_request(text) == (lang, "")
+
+
+def test_a_language_after_two_joined_links_counts(run):
+    assert lines(run(f"https://youtu.be/{VID} and https://youtu.be/{OTHER} de"), "LANG_CODE") == ["de"]
+
+
 def test_a_request_beside_a_second_video_is_kept_verbatim(run):
     r = run(f"https://youtu.be/{VID} in Spanish, compare it with https://youtu.be/{OTHER}")
     assert lines(r, "LANG_CODE") == ["es"]

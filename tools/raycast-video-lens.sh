@@ -21,7 +21,10 @@ fi
 
 # The hosts preflight.py takes (YOUTUBE_HOSTS, YOUTUBE_SHORT_HOSTS); a test compares them.
 if [[ ! "$ytURL" =~ ^https?://(((www|m|music)\.)?youtube\.com|(www\.)?(youtu\.be|youtube-nocookie\.com))/ ]]; then
-  osascript -e "display dialog \"Invalid YouTube URL: $ytURL\" buttons {\"OK\"} default button 1"
+  # The text goes in as an argument: inside the script, a quote in it would end the string and run the rest.
+  osascript -e 'on run argv' \
+    -e 'display dialog "Invalid YouTube URL: " & item 1 of argv buttons {"OK"} default button 1' \
+    -e 'end run' -- "$ytURL" >/dev/null
   exit 1
 fi
 

@@ -30,7 +30,8 @@ for r in ~ "$PWD"; do for a in agents claude copilot gemini cursor windsurf open
 done; done
 [ -d "$_sd" ] || { echo "video-lens skill not found — install it first: npx skills add kar2phi/video-lens"; exit 1; }
 [ -d "$_gd" ] || { echo "video-lens-gallery skill not found — install it first: npx skills add kar2phi/video-lens"; exit 1; }
-echo "SCRIPTS_DIR: $_sd"; echo "GALLERY_DIR: $_gd"; echo "LIBRARY_DIR: $(python3 "$_sd/library.py")"
+_lib=~/Downloads/video-lens; [ ! -f "$_sd/library.py" ] || _lib=$(python3 "$_sd/library.py")
+echo "SCRIPTS_DIR: $_sd"; echo "GALLERY_DIR: $_gd"; echo "LIBRARY_DIR: $_lib"
 ```
 
 Each Bash call runs in a **fresh shell**, so `$_sd` and `$_gd` do not survive into the next steps. Keep the three printed paths and, where a command below shows `SCRIPTS_DIR`, `GALLERY_DIR` or `LIBRARY_DIR`, substitute the path as a literal, never as `$VAR`.

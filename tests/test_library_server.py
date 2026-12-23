@@ -68,6 +68,23 @@ def plain(tmp_path, served):
         p.wait()
 
 
+# ── a library reached through a link ─────────────────────────────────────────
+
+@pytest.mark.parametrize("as_seen", ["resolved", "linked"])
+def test_a_linked_library_opens_its_reports(tmp_path, served, as_seen):
+    """VIDEO_LENS_DIR may be a link: the renderer then prints the resolved path of the report."""
+    port, library, report = served
+    link = tmp_path / "linked [1] library"
+    link.symlink_to(library)
+    path = report.resolve() if as_seen == "resolved" else link / "reports" / report.name
+    r = subprocess.run(["bash", str(SCRIPT_DIR / "serve_report.sh"), str(path), str(link)],
+                       capture_output=True, text=True, timeout=15,
+                       env={**os.environ, "NO_BROWSER": "1", "XDG_CACHE_HOME": str(tmp_path / "cache"),
+                            "VIDEO_LENS_PORT": str(port)})
+    assert r.returncode == 0, r.stderr
+    assert ask(port, f"/reports/{report.name}")[0] == 200
+
+
 # ── the Host check ───────────────────────────────────────────────────────────
 
 def test_only_this_machines_names_are_answered(tmp_path, served):

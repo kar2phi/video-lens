@@ -224,7 +224,7 @@ def main():
         if tmp_dir is not None:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    from fetch_transcript import _fetch_html_metadata, words_line
+    from fetch_transcript import _fetch_html_metadata, record_language, word_count, words_line
     try:
         title, channel, published, views, duration = _fetch_html_metadata(args.video_id)
     except Exception:
@@ -233,6 +233,9 @@ def main():
         title = f"YouTube video {args.video_id}"
 
     segments = [(s["start"], s["text"].strip()) for s in result.get("segments") or []]
+    texts = [text for _, text in segments]
+    language = result.get("language") or lang
+    record_language(args.video_id, language, fallback=False, words=word_count(texts))
     lines = [
         f"TITLE: {title}",
         f"CHANNEL: {channel}",
@@ -240,8 +243,8 @@ def main():
         f"VIEWS: {views}",
         f"DURATION: {duration}",
         f"DATE: {datetime.date.today().isoformat()}",
-        f"LANG: {result.get('language') or lang}",
-        words_line([text for _, text in segments]),
+        f"LANG: {language}",
+        words_line(texts),
         f"SOURCE: whisper-{args.model}-local-file" if supplied_audio
         else f"SOURCE: whisper-{args.model}-local",
     ]

@@ -7,6 +7,7 @@ assert the exact ERROR: prefixes that SKILL.md's error table routes on.
 The end-to-end transcription test skips on machines without
 mlx-whisper/ffmpeg.
 """
+import json
 import os
 import re
 import shutil
@@ -354,11 +355,16 @@ def test_the_header_has_the_word_count_like_fetch_transcript(monkeypatch, capsys
     monkeypatch.setattr(transcribe_local, "whisper_platform_supported", lambda: True)
     monkeypatch.setattr(transcribe_local.shutil, "which", lambda name: "/bin/" + name)
     monkeypatch.setattr(fetch_transcript, "_fetch_watch_page", lambda v: "")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     monkeypatch.setattr(sys, "argv", ["transcribe_local.py", "--audio-file", str(audio), "--", VIDEO_ID])
     transcribe_local.main()
     out = capsys.readouterr().out.splitlines()
     assert out[6:] == ["LANG: en", "WORDS: 5", "SOURCE: whisper-medium-local-file",
                        "[0:00] A small garden", "[1:05] needs light."]
+    # The renderer asks no details of a short transcript, and learns its length from this record.
+    record = json.loads((tmp_path / "cache" / "video-lens" / "metadata" / f"{VIDEO_ID}.transcript.json")
+                        .read_text(encoding="utf-8"))
+    assert record == {"videoId": VIDEO_ID, "lang": "en", "fallback": False, "words": 5}
 
 
 @pytest.mark.network

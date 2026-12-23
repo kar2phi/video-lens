@@ -560,7 +560,7 @@ def _build_share_data(data: dict, meta: dict, items: dict) -> dict:
 
 
 def _transcript_lang(video_id: str) -> dict | None:
-    """fetch_transcript.py's record of the chosen track ({"lang", "fallback", "words"}), or None."""
+    """The transcript's record ({"lang", "fallback", "words"}, see record_language), or None."""
     if not VIDEO_ID_RE.fullmatch(video_id):
         return None
     try:
@@ -573,7 +573,7 @@ def _transcript_lang(video_id: str) -> dict | None:
 def _report_lang(data: dict, video_id: str) -> str:
     """The report's language, for `<html lang>` and the share data (038 B4). The report is
     written in the transcript's language: the chosen caption track's, as fetch_transcript.py
-    recorded it; without that record (a local transcription), the audio's from the yt-dlp
+    or transcribe_local.py recorded it; without that record, the audio's from the yt-dlp
     sidecar. "" when the requested language fell back (the model may have translated) or the
     value is not a language tag."""
     if SHARE_NOTES[0][0] in str(data.get("META_LINE", "")):
@@ -868,7 +868,7 @@ def _key_point_limit(requested: int | None, replaced: str | None) -> int:
 
 
 def _is_short_transcript(video_id: str) -> bool:
-    """True when fetch_transcript.py recorded fewer than SHORT_TRANSCRIPT_WORDS words; False
+    """True when the record says fewer than SHORT_TRANSCRIPT_WORDS words; False
     when there is no usable record."""
     words = (_transcript_lang(video_id) or {}).get("words")
     return isinstance(words, int) and not isinstance(words, bool) and 0 < words < SHORT_TRANSCRIPT_WORDS

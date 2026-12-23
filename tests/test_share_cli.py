@@ -187,6 +187,22 @@ def test_new_link_creates_a_fresh_share_and_deletes_the_old(env):
     assert [s["id"] for s in env.registry()] == [new]
 
 
+def test_new_link_keeps_the_old_key_when_the_old_link_cannot_be_deleted(env):
+    env.accept()
+    path = env.report()
+    old = lines(env.run("report", path)[1], "SHARE_ID:")[0]
+    env.fault(status=500, error="internal", times=20, match="DELETE")
+    code, out, err = env.run("report", path, "--new-link")
+    assert code == 0 and f"the old link {old} could not be deleted" in err
+    new = lines(out, "SHARE_ID:")[0]
+    assert {s["id"] for s in env.registry()} == {old, new}
+    with env.fake.state.lock:
+        env.fake.state.faults.clear()
+    assert lines(env.run("report", path)[1], "SHARE_ID:") == [new]      # the report's link is the new one
+    assert lines(env.run("revoke", old)[1], "REVOKED:") == [old]
+    assert set(env.fake.state.shares) == {new}
+
+
 def test_two_reports_get_two_links(env):
     env.accept()
     a = lines(env.run("report", env.report("a.html"))[1], "SHARE_ID:")
@@ -446,11 +462,41 @@ def test_a_full_title_wins_over_longer_ones(library):
     assert lines(library.run("report", "soup")[1], "REPORT:") == [os.path.realpath(path)]
 
 
-@pytest.mark.parametrize("target", ["ZZZZZZZZZZZ", "bread", "?!", ""])
+@pytest.mark.parametrize("target", ["ZZZZZZZZZZZ", "bread", "?!", "", "asics", "so", "stock sal"])
 def test_no_match_in_the_library(library, target):
     code, _, err = library.run("report", target)
     assert code == 1 and err.startswith("ERROR:SHARE_INPUT:")
     assert library.fake.state.shares == {}
+
+
+@pytest.mark.parametrize("target,key", [(A_ID, "a_new"), (B_ID, "b"), ("tcp/ip", "b"), ("Soup basics", "a_new")])
+def test_revoke_by_video_id_or_title(library, target, key):
+    ids = {k: lines(library.run("report", library.paths[k])[1], "SHARE_ID:")[0] for k in ("a_new", "b")}
+    library.paths[key].unlink()     # a link can be revoked after its report is deleted
+    code, out, err = library.run("revoke", target)
+    assert code == 0, err
+    assert lines(out, "REVOKED:") == [ids[key]]
+    assert set(library.fake.state.shares) == set(ids.values()) - {ids[key]}
+
+
+def test_revoke_by_a_title_of_several_links_lists_them_and_stops(library):
+    ids = [lines(library.run("report", library.paths[k])[1], "SHARE_ID:")[0] for k in ("a_old", "a_new", "b")]
+    code, out, err = library.run("revoke", "soup")
+    assert code == 1 and err.startswith("ERROR:SHARE_AMBIGUOUS:")
+    assert [line.split()[0] for line in lines(out, "CANDIDATE:")] == ids
+    code, out, _ = library.run("revoke", A_ID)      # one video, two links
+    assert code == 1 and [line.split()[0] for line in lines(out, "CANDIDATE:")] == ids[:2]
+    assert set(library.fake.state.shares) == set(ids)
+    code, out, _ = library.run("revoke", ids[0])
+    assert code == 0 and lines(out, "REVOKED:") == [ids[0]]
+
+
+@pytest.mark.parametrize("target", ["oup", "bread", "ZZZZZZZZZZZ", ""])
+def test_revoke_needs_a_whole_word_of_a_shared_title(library, target):
+    library.run("report", library.paths["b"])
+    code, _, err = library.run("revoke", target)
+    assert code == 1 and err.startswith("ERROR:SHARE_INPUT:")
+    assert len(library.fake.state.shares) == 1
 
 
 def test_the_manifest_cannot_name_a_file_outside_the_reports_folder(library, tmp_path):

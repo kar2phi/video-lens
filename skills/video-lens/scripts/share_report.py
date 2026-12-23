@@ -354,6 +354,13 @@ def _words(text: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold()))
 
 
+def _title_matches(items: list, wanted: str) -> list:
+    """The items with this whole title, else those with these words in it. Whole words only: "AI"
+    must not find "Maintaining a garden", which would then go online."""
+    return ([i for i in items if _words(str(i.get("title", ""))) == wanted]
+            or [i for i in items if f" {wanted} " in f" {_words(str(i.get('title', '')))} "])
+
+
 def library_reports() -> list[dict]:
     """The library's reports as {path, id, title}, newest first: those in the gallery's manifest, then,
     by filename, those it does not list. The manifest is data: only files inside reports/ count."""
@@ -388,8 +395,7 @@ def find_report(target: str) -> Path:
     matches = [r for r in reports if r["id"] == target] if VIDEO_ID_RE.fullmatch(target) else []
     wanted = _words(target)
     if not matches and wanted:
-        matches = ([r for r in reports if _words(r["title"]) == wanted]
-                   or [r for r in reports if wanted in _words(r["title"])])
+        matches = _title_matches(reports, wanted)
     newest = {}   # one per video; a report without a video ID stands for itself
     for r in matches:
         newest.setdefault(r["id"] or r["path"], r)
@@ -446,6 +452,11 @@ def _stat(path: Path) -> tuple[float | None, int | None]:
         return None, None
 
 
+def _share_of(source: str, shares: list) -> dict | None:
+    """The newest share of this report. An older one stays when --new-link could not delete it."""
+    return next((s for s in reversed(shares) if s.get("source") == source), None)
+
+
 def _payload_sha(path: Path) -> str | None:
     """The service's hash of this report's payload (its `sha`), or None when it cannot be shared."""
     try:
@@ -461,7 +472,7 @@ def note_outdated(path: str) -> None:
     (#13). It knows only the registry, sends nothing and never fails the render."""
     try:
         source = os.path.realpath(path)
-        share = next((s for s in load_registry() if s.get("source") == source), None)
+        share = _share_of(source, load_registry())
         if (share and not share.get("dead") and isinstance(share.get("url"), str)
                 and share.get("payload_sha") != _payload_sha(Path(source))):
             out(f"SHARE_OUTDATED: {share['url']} still shows the old version of this report")
@@ -495,7 +506,7 @@ def cmd_report(args) -> int:
         raise ShareError("SHARE_INPUT", TOO_LARGE)
 
     source = str(path)
-    existing = next((s for s in load_registry() if s.get("source") == source), None)
+    existing = _share_of(source, load_registry())
     mtime, size = _stat(path)
     now = int(time.time())
 
@@ -522,8 +533,7 @@ def cmd_report(args) -> int:
                  "size": size, "title": payload.get("title", "")}
         with registry_update() as shares:   # the new key is on disk before the old link goes
             shares.append(entry)
-        if existing:
-            _delete_quietly(base, existing)
+        if existing and _delete_quietly(base, existing):   # else its key stays, to revoke it later
             _forget_share(existing["id"])
     out(f"SHARE_URL: {entry['url']}")
     out(f"SHARE_ID: {entry['id']}")
@@ -544,17 +554,20 @@ def _mark_dead(ids: set) -> None:
                     s["dead"] = True
 
 
-def _delete_quietly(base: str, share: dict) -> None:
-    """Delete an old link after --new-link; a link the service no longer knows is fine."""
+def _delete_quietly(base: str, share: dict) -> bool:
+    """Delete an old link after --new-link: True when it is gone, also when the service no longer
+    knew it; else a warning."""
     try:
         resp = request("DELETE", f"{base}/api/v1/shares/{share['id']}", key=share.get("manageKey"))
     except ShareError as e:
         print(f"WARNING: the old link {share['id']} could not be deleted ({e.message}); "
               f"revoke it later", file=sys.stderr)
-        return
+        return False
     if resp.status >= 400 and resp.body.get("error") != "auth":
         print(f"WARNING: the old link {share['id']} could not be deleted "
               f"(HTTP {resp.status}); revoke it later", file=sys.stderr)
+        return False
+    return True
 
 
 def _day(value) -> str:
@@ -609,10 +622,28 @@ def _find_share(target: str, shares: list) -> dict | None:
     if m:
         return next((s for s in shares if s["id"] == m.group(1)), None)
     try:
-        real = os.path.realpath(os.path.expanduser(target))
+        share = _share_of(os.path.realpath(os.path.expanduser(target)), shares)
     except (OSError, ValueError):
-        return None
-    return next((s for s in shares if s.get("source") == real), None)
+        share = None
+    return share or _find_share_by_video(target, shares)
+
+
+def _find_share_by_video(target: str, shares: list) -> dict | None:
+    """The share of the video with this ID or title. It reads only the registry, so a link can be
+    revoked after its report is gone from the library."""
+    def video_id(share):
+        m = REPORT_NAME_RE.search(str(share.get("source", "")))
+        return m.group(1) if m else ""
+
+    matches = [s for s in shares if video_id(s) == target] if VIDEO_ID_RE.fullmatch(target) else []
+    wanted = _words(target)
+    if not matches and wanted:
+        matches = _title_matches(shares, wanted)
+    if len(matches) > 1:
+        for s in matches[:MAX_CANDIDATES]:
+            out(f"CANDIDATE: {s['id']} {_day(s.get('updated'))} {clean_text(' '.join(str(s.get('title', '')).split()))}")
+        raise ShareError("SHARE_AMBIGUOUS", f"{len(matches)} links match; name one by the ID at the start of its line")
+    return matches[0] if matches else None
 
 
 def cmd_revoke(args) -> int:
@@ -620,7 +651,7 @@ def cmd_revoke(args) -> int:
     base = service_url(cfg)
     share = _find_share(args.target, load_registry())
     if share is None:
-        raise ShareError("SHARE_INPUT", "no share made on this machine matches that ID, link or report")
+        raise ShareError("SHARE_INPUT", "no share made on this machine matches that ID, link, report or title")
     resp = request("DELETE", f"{base}/api/v1/shares/{share['id']}", key=share.get("manageKey"))
     if resp.status != 401:   # 401: the service no longer has it, so it is gone either way
         raise_for(resp, base)

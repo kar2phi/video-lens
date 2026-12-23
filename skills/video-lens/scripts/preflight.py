@@ -117,6 +117,8 @@ REQUEST_FILLER = {
     "transcript", "track", "version", "audio",
     "en", "auf", "im", "mit", "untertitel", "sous-titres", "con", "subtítulos",
 }
+# Words that only join two links ("<url> and <url>"): neither a language nor a request.
+LINK_JOINERS = {"and", "or", "vs", "versus", "plus", "then", "und", "oder", "et", "ou", "y", "o", "e"}
 # A language name next to one of these asks for that language ("in German",
 # "German subtitles"); elsewhere it may be part of the topic ("the German economy").
 LANGUAGE_CUES = {
@@ -173,7 +175,8 @@ def extract_video_id(raw: str) -> tuple[str, str | None]:
 
 def split_other_videos(request: str, video_id: str) -> tuple[str, list[str]]:
     """The request without its links to videos, and the IDs of those other than `video_id`.
-    Only links count: an 11-letter word ("programming") looks like a bare ID."""
+    Words that only joined the links go with them. Only links count: an 11-letter word
+    ("programming") looks like a bare ID."""
     others: list[str] = []
 
     def take(match):
@@ -185,7 +188,10 @@ def split_other_videos(request: str, video_id: str) -> tuple[str, list[str]]:
             others.append(found)
         return " " + match.group()[len(link):]
 
-    return VIDEO_LINK_RE.sub(take, request), others
+    rest = VIDEO_LINK_RE.sub(take, request)
+    if others and set(REQUEST_WORD_RE.findall(rest.lower())) <= LINK_JOINERS:
+        rest = ""
+    return rest, others
 
 
 def _requested_language_name(text: str) -> str | None:
@@ -225,7 +231,7 @@ def parse_request(raw: str) -> tuple[str, str]:
     lang_word = _requested_language_name(text.lower())
     if lang_word is not None:
         lang_code = LANGUAGE_MAP[lang_word]
-    elif len(words) == 1 and LANG_CODE_RE.fullmatch(words[0]):
+    elif len(words) == 1 and words[0] not in REQUEST_FILLER - {"en"} and LANG_CODE_RE.fullmatch(words[0]):
         lang_word = lang_code = words[0]
     else:
         content = [w for w in words if w not in REQUEST_FILLER]

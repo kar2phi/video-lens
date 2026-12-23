@@ -112,6 +112,17 @@ def test_the_gallery_finds_both_skills_in_the_project(world, shell, base, tmp_pa
                                "LIBRARY_DIR": os.path.realpath(home / "library")}
 
 
+@pytest.mark.parametrize("shell", SHELLS)
+def test_the_gallery_works_beside_a_video_lens_without_library_py(world, shell):
+    """The gallery may be updated alone. video-lens 5.6 has no library.py and knows one folder."""
+    project, home, run = world
+    install(project)
+    (project / ".agents/skills/video-lens/scripts/library.py").unlink()
+    r = run(shell, snippet("video-lens-gallery", "GALLERY_DIR: "))
+    assert r.returncode == 0 and "Traceback" not in r.stderr
+    assert paths(r.stdout)["LIBRARY_DIR"] == os.path.realpath(home / "Downloads" / "video-lens")
+
+
 def test_no_skill_text_uses_what_claude_code_replaces():
     """Claude Code puts the words typed after a slash command in place of $0, $1, … and $ARGUMENTS,
     so a shell snippet with a positional parameter reaches the agent broken."""

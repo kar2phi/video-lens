@@ -1901,6 +1901,19 @@ def test_raycast_takes_the_hosts_preflight_takes():
     assert refused("https://youtube.com.example/watch?v=dQw4w9WgXcQ") and refused("https://notyoutube.com/x")
 
 
+@pytest.mark.skipif(not shutil.which("osascript"), reason="needs osascript")
+@pytest.mark.parametrize("text", ['x" & (do shell script "touch PWNED") & "', "-e beep", "plain text"])
+def test_raycast_shows_clipboard_text_and_never_runs_it(tmp_path, text):
+    """The refused text reaches AppleScript as data. `display dialog` is swapped for `return`."""
+    src = (REPO_ROOT / "tools" / "raycast-video-lens.sh").read_text(encoding="utf-8")
+    call = re.search(r"^  osascript .*?(?=^  exit 1$)", src, re.S | re.M).group(0)
+    assert "display dialog" in call
+    call = call.replace("display dialog", "return").replace(' buttons {"OK"} default button 1', "").replace(" >/dev/null", "")
+    r = subprocess.run(["bash", "-c", f'ytURL="$1"; {call}', "_", text], cwd=tmp_path, capture_output=True, text=True)
+    assert r.stdout.strip() == f"Invalid YouTube URL: {text}", r.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_raycast_prefers_cmux_then_iterm_then_terminal():
     """The launcher drives cmux through its AppleScript dictionary: the socket CLI
     refuses processes started outside cmux (socketControlMode defaults to cmuxOnly).
