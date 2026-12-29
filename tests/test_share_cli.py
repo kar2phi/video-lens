@@ -399,6 +399,103 @@ def test_registry_lock_uses_msvcrt_without_fcntl(env, monkeypatch):
     assert [s["id"] for s in env.registry()] == ["A" * 22]
 
 
+# ── the keys survive (#268): no case may end with a live link whose key is gone ─
+
+needs_permissions = pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="needs folder permissions that hold")
+
+
+@needs_permissions
+@pytest.mark.parametrize("used_before", [False, True])
+def test_an_unwritable_registry_folder_stops_before_anything_is_sent(env, used_before):
+    env.accept()
+    path = env.report()
+    folder = sr.registry_path().parent
+    if used_before:
+        assert env.run("report", env.report("other.html"))[0] == 0
+    folder.mkdir(parents=True, exist_ok=True)
+    folder.chmod(0o500)
+    try:
+        before = env.api_log()
+        code, out, err = env.run("report", path)
+    finally:
+        folder.chmod(0o700)
+    assert code == 1 and out == ""
+    assert err.startswith("ERROR:SHARE_INPUT: ") and str(folder) in err and "nothing was sent" in err
+    assert env.api_log() == before
+    assert env.run("report", path)[0] == 0      # it works once the folder is writable again
+
+
+@needs_permissions
+@pytest.mark.parametrize("deletable", [True, False])
+def test_a_link_whose_key_cannot_be_saved_is_deleted_again(env, monkeypatch, deletable):
+    """The folder was writable before the POST and is not after it (a full disk, a lost mount)."""
+    env.accept()
+    path = env.report()
+    folder = sr.registry_path().parent
+    real = sr._once
+
+    def lose_the_folder(method, *rest):
+        resp = real(method, *rest)
+        if method == "POST":
+            folder.chmod(0o500)
+        return resp
+
+    monkeypatch.setattr(sr, "_once", lose_the_folder)
+    if not deletable:
+        env.fault(status=500, error="internal", times=20, match="DELETE")
+    try:
+        code, out, err = env.run("report", path)
+    finally:
+        folder.chmod(0o700)
+    assert code == 1 and out == "" and err.splitlines()[-1].startswith("ERROR:SHARE_INPUT: ")
+    if deletable:
+        assert env.fake.state.shares == {} and "deleted again" in err
+    else:
+        (share_id,) = env.fake.state.shares
+        assert f"{env.fake.url}/s/{share_id}/" in err and "notice form" in err
+
+
+@pytest.mark.parametrize("content", ['{"shares": [{"id": "AAAA', "", "[]", '{"shares": {}}', b"\xff\xfe\x00"])
+def test_a_corrupt_registry_is_set_aside_before_the_next_link(env, content):
+    env.accept()
+    registry = sr.registry_path()
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    content = content if isinstance(content, bytes) else content.encode()
+    registry.write_bytes(content)
+    code, out, err = env.run("report", env.report())
+    assert code == 0, err
+    (kept,) = registry.parent.glob("registry.corrupt-*.json")
+    assert kept.read_bytes() == content
+    assert err.startswith("WARNING: ") and str(kept) in err
+    assert [s["id"] for s in env.registry()] == lines(out, "SHARE_ID:")
+    code, _, err = env.run("report", env.report("other.html"))
+    assert code == 0 and err == "" and len(env.registry()) == 2
+
+
+@needs_permissions
+def test_a_registry_that_cannot_be_read_is_not_replaced(env):
+    env.accept()
+    assert env.run("report", env.report())[0] == 0
+    registry = sr.registry_path()
+    before = registry.read_bytes()
+    registry.chmod(0o000)
+    try:
+        sent = env.api_log()
+        code, _, err = env.run("report", env.report("other.html"))
+        assert code == 1 and err.startswith("ERROR:SHARE_INPUT: ") and env.api_log() == sent
+    finally:
+        registry.chmod(0o600)
+    assert registry.read_bytes() == before
+
+
+def test_the_state_is_saved_without_os_fchmod(env, monkeypatch):
+    """Windows has it from Python 3.13 on."""
+    monkeypatch.delattr(os, "fchmod", raising=False)
+    env.accept()
+    assert env.run("report", env.report())[0] == 0
+    assert len(env.registry()) == 1
+
+
 # ── by video ID or title ─────────────────────────────────────────────────────
 
 A_ID, B_ID = "AAAAAAAAAAA", "-BBBBBBBBB_"
