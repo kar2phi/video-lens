@@ -19,7 +19,11 @@ if [[ -z "$ytURL" ]]; then
   ytURL="$(pbpaste)"
 fi
 
+# An autolink's <…>, as preflight.py takes it: the `tr` below drops the ">", preflight a final dot.
+ytURL="${ytURL#<}"
+
 # The hosts preflight.py takes (YOUTUBE_HOSTS, YOUTUBE_SHORT_HOSTS); a test compares them.
+shopt -s nocasematch   # HTTPS://YouTu.be/… is the same link
 if [[ ! "$ytURL" =~ ^https?://(((www|m|music)\.)?youtube\.com|(www\.)?(youtu\.be|youtube-nocookie\.com))/ ]]; then
   # The text goes in as an argument: inside the script, a quote in it would end the string and run the rest.
   osascript -e 'on run argv' \
