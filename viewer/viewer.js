@@ -461,25 +461,20 @@
       if (facade.hasAttribute("data-autoload")) {
         var note = $("file-note");
         if (location.protocol === "file:" && note) {
-          // YouTube refuses to play from file://. The shell holds the text; fill in the command
-          // and the link the way serve_report.sh serves this file: a report in a folder named
-          // "reports" is served from the parent folder at /reports/<file>, any other from its own folder.
+          // YouTube refuses to play from file://. The shell holds the text: ask the agent for the
+          // gallery, whose server serves the whole library. A report in the library's "reports"
+          // folder is then at /reports/<file>; one kept elsewhere is not served, so it gets no steps.
           var parts = location.pathname.split("/");
           var name = parts.pop();
           var folder = parts[parts.length - 1];
-          var dir = parts.join("/");
-          var urlPath = name;
-          if (folder === "reports") { parts.pop(); dir = parts.join("/"); urlPath = "reports/" + name; }
-          try { dir = decodeURIComponent(dir); } catch (e) { /* keep the encoded path */ }
-          dir = dir.replace(/^\/([A-Za-z]:)/, "$1"); // file:///C:/Users/… on Windows
-          var command = "python3 -m http.server 8765 --bind 127.0.0.1" + (dir ? ' --directory "' + dir.replace(/"/g, '\\"') + '"' : "");
           var here = $("file-link");
-          if ($("file-cmd")) $("file-cmd").textContent = command;
           note.hidden = false;
-          if (here) { // the shell holds the host; the script only appends the path
+          if (folder !== "reports") {
+            all(".file-step, .file-cmd, .file-open, .file-count", note).forEach(function (el) { el.hidden = true; });
+          } else if (here) { // the shell holds the host; the script only appends the path
             var host = here.href;
-            here.href = host + urlPath;
-            serveNote(command, host, here);
+            here.href = host + "reports/" + name;
+            serveNote($("file-cmd").textContent, host, here);
           }
         } else {
           // On a short narrow screen the player scrolls away with the page: cued there, but not
@@ -490,9 +485,9 @@
       }
     }
 
-    // The file:// note, as the pre-A1 template had it: copy the command, watch the port, and once
+    // The file:// note, as the pre-A1 template had it: copy the request, watch the port, and once
     // a server answers, open the served report after a countdown the reader can stop.
-    function serveNote(command, host, here) {
+    function serveNote(ask, host, here) {
       var copy = $("file-copy");
       var state = $("file-state");
       var count = $("file-count");
@@ -503,11 +498,11 @@
           window.getSelection().removeAllRanges();
           window.getSelection().addRange(range);
           var ok = false;
-          try { ok = document.execCommand("copy"); } catch (e) { /* the command stays selected */ }
+          try { ok = document.execCommand("copy"); } catch (e) { /* the text stays selected */ }
           flash(copy, ok ? "Copied ✓" : "Selected");
         }
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(command).then(function () { flash(copy, "Copied ✓"); }, fallback);
+          navigator.clipboard.writeText(ask).then(function () { flash(copy, "Copied ✓"); }, fallback);
         } else {
           fallback();
         }
