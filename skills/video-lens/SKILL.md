@@ -35,13 +35,13 @@ Each Bash call runs in a **fresh shell**: values read from one step's output do 
 
 ### 1. Preflight — video ID, language, duplicates
 
-If your harness told you this skill's base directory, run `python3 "<base directory>/scripts/preflight.py" -- "$USER_INPUT"`. Otherwise discover the scripts, in the home folders and then in the current project's:
+If your harness told you this skill's base directory, run `python3 "<base directory>/scripts/preflight.py" -- 'USER_INPUT'`. Otherwise discover the scripts, in the home folders and then in the current project's:
 
 ```bash
-_sd=$(for r in ~ "$PWD"; do for a in agents claude copilot gemini cursor windsurf opencode codex; do d="$r/.$a/skills/video-lens/scripts"; [ -d "$d" ] && echo "$d" && break 2; done; done); [ -z "$_sd" ] && echo "Scripts not found — install from github.com/kar2phi/video-lens (see Bundled scripts below)" && exit 1; python3 "$_sd/preflight.py" -- "$USER_INPUT"
+_sd=$(for r in ~ "$PWD"; do for a in agents claude copilot gemini cursor windsurf opencode codex; do d="$r/.$a/skills/video-lens/scripts"; [ -d "$d" ] && echo "$d" && break 2; done; done); [ -z "$_sd" ] && echo "Scripts not found — install from github.com/kar2phi/video-lens (see Bundled scripts below)" && exit 1; python3 "$_sd/preflight.py" -- 'USER_INPUT'
 ```
 
-Substitute `$USER_INPUT` with the user's URL or ID as a single argument, followed by anything else they asked for in their own words — a transcript language, a focus, or both: `"https://youtu.be/<id> in Spanish"`, `"<id> focus on the pricing part"`. Preflight reads the language out of it.
+Substitute `USER_INPUT` with the user's URL or ID, followed by anything else they asked for in their own words — a transcript language, a focus, or both: `'https://youtu.be/<id> in Spanish'`, `'<id> focus on the pricing part'`. Preflight reads the language out of it. Keep the single quotes, since the shell expands `$` and backticks inside double ones, and write each `'` in the text as `'\''`: `'<id> what'\''s the main objection'`.
 
 Read the prefixed lines from stdout and keep them for later steps:
 
