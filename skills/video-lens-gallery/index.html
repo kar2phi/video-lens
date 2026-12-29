@@ -1264,14 +1264,12 @@ dialog a { color: var(--accent); }
 
 })();
 
-// file:// banner – show server instructions when gallery is opened directly (no HTTP server)
+// file:// banner: what to ask the agent when the gallery is opened directly (no HTTP server)
 (function () {
   if (window.location.protocol !== 'file:') return;
 
-  var rawPath = window.location.pathname;
-  var dir = decodeURIComponent(rawPath.replace(/\/[^/]+$/, ''));
   var localUrl = 'http://localhost:8765/index.html';
-  var cmd = 'python3 -m http.server 8765 --bind 127.0.0.1 --directory "' + dir.replace(/"/g, '\\"') + '"';
+  var ask = 'show my video-lens gallery';
 
   function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
@@ -1299,17 +1297,17 @@ dialog a { color: var(--accent); }
     '<p style="font-size:12px;color:var(--muted);line-height:1.65;max-width:290px;margin:0 auto;">' +
     'YouTube blocks embeds opened via\u00a0' +
     '<code style="font-size:10.5px;background:var(--pane-line);padding:1px 5px;border-radius:3px;font-family:var(--mono)">file://</code>' +
-    '.\u00a0Start a local HTTP server to enable playback.' +
+    '.\u00a0Your agent opens the gallery with playback.' +
     '</p>' +
     '</div>' +
     '</div>' +
 
     '<div style="display:flex;flex-direction:column;gap:8px;">' +
     '<p style="font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:var(--label);margin:0;">' +
-    '\u2460\u00a0Start server' +
+    '\u2460\u00a0Ask your agent' +
     '</p>' +
     '<div style="background:var(--paper);border:1px solid var(--pane-line);border-radius:8px;padding:10px 12px;display:flex;align-items:flex-start;gap:10px;">' +
-    '<code id="fl-cmd" style="flex:1;font-size:11px;font-family:var(--mono);line-height:1.65;word-break:break-all;user-select:all;color:var(--strong);">' + esc(cmd) + '</code>' +
+    '<code id="fl-cmd" style="flex:1;font-size:11px;font-family:var(--mono);line-height:1.65;word-break:break-all;user-select:all;color:var(--strong);">' + esc(ask) + '</code>' +
     '<button id="fl-copy" style="flex-shrink:0;margin-top:2px;padding:5px 11px;font-size:11px;font-family:inherit;font-weight:500;background:var(--pane);color:var(--muted);border:none;border-radius:5px;cursor:pointer;white-space:nowrap;">Copy</button>' +
     '</div>' +
     '</div>' +
@@ -1347,7 +1345,7 @@ dialog a { color: var(--accent); }
       }, 2000);
     }
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(cmd).then(onCopied);
+      navigator.clipboard.writeText(ask).then(onCopied);
     } else {
       var r = document.createRange();
       r.selectNode(document.getElementById('fl-cmd'));

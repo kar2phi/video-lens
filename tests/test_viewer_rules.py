@@ -317,22 +317,26 @@ def test_playback_keys_before_the_player_loads_pulse_and_load_nothing():
     assert 'if (player.toggle()) e.preventDefault(); // before the player is loaded, Space still scrolls' in keys
 
 
-# ── 037 §9 A2 row: the file:// note names the command and link serve_report.sh serves ──
+# ── The file:// note: what to ask the agent, and the link serve_report.sh serves (#267) ──
 
-def test_file_note_has_slots_for_the_command_and_the_link():
+def test_file_note_has_slots_for_the_request_and_the_link():
     assert 'id="file-cmd"' in SHELL and 'id="file-link"' in SHELL and 'id="file-note"' in SHELL
     assert 'location.protocol === "file:"' in JS
-    assert 'folder === "reports"' in JS and '"reports/" + name' in JS
+    assert 'folder !== "reports"' in JS and '"reports/" + name' in JS
     assert 'href="http://localhost:8765/"' in SHELL   # the host stays in the shell; the script only appends the path
 
 
-def test_file_panels_serve_on_loopback_only():
-    """051 F1: the command the file:// panels offer binds 127.0.0.1, as serve_report.sh does."""
+def test_file_panels_ask_the_agent_and_name_no_server_command():
+    """#267: the agent starts library_server.py, which refuses a foreign Host. A plain
+    `python3 -m http.server` does not, so no page suggests one."""
     gallery = (ROOT / "skills" / "video-lens-gallery" / "index.html").read_text(encoding="utf-8")
     for name, text in (("shell", SHELL), ("viewer.js", JS), ("gallery", gallery)):
-        cmds = re.findall(r"python3 -m http\.server 8765[^<\"']*", text)
-        assert cmds, name
-        assert all("--bind 127.0.0.1" in c for c in cmds), (name, cmds)
+        assert "http.server" not in text and "python3" not in text, name
+    skill = (ROOT / "skills" / "video-lens-gallery" / "SKILL.md").read_text(encoding="utf-8")
+    ask = "show my video-lens gallery"
+    assert f'<code id="file-cmd">{ask}</code>' in SHELL and f"var ask = '{ask}';" in gallery
+    # The gallery skill serves the whole library, reports included.
+    assert '"show my gallery"' in skill and 'serve_report.sh" "LIBRARY_DIR/index.html" "LIBRARY_DIR"' in skill
 
 
 # ── Keyboard (#21) ──
