@@ -46,6 +46,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import sys
 import time
 import unicodedata
@@ -1035,6 +1036,7 @@ def validate_output_path(path: str) -> pathlib.Path:
     return resolved
 
 
+SURROGATE_RE = re.compile("[\ud800-\udfff]")
 GENERATED_LINE_RE = re.compile(r"\A<!-- GENERATED[^\n]*-->\n")
 OTHER_MODE_RE = re.compile(r"<!-- @share -->.*?<!-- @end -->\n?", re.S)
 MODE_MARKER_RE = re.compile(r"<!-- @local -->\n?|<!-- @end -->\n?")
@@ -1045,6 +1047,35 @@ def _local_build(template: str) -> str:
     any share-mode block of the viewer source (035 §4.4 rule 4) dropped."""
     template = GENERATED_LINE_RE.sub("", template)
     return MODE_MARKER_RE.sub("", OTHER_MODE_RE.sub("", template))
+
+
+def _encode(html: str, data: dict) -> bytes:
+    """The page as UTF-8. A lone surrogate, which JSON can carry and UTF-8 cannot, is a render
+    error that names its key."""
+    try:
+        return html.encode("utf-8")
+    except UnicodeEncodeError as e:
+        key = next((k for k, v in data.items() if SURROGATE_RE.search(v)), "")
+        raise RenderValidationError(
+            "RENDER_INVALID_TEXT",
+            f"key={key} has half of a character, the lone escape \\u{ord(html[e.start]):04x}. Write the whole "
+            "character (an emoji as itself) or leave it out, re-Write the payload and retry.",
+        ) from e
+
+
+def _write_report(out: pathlib.Path, content: bytes) -> None:
+    """Write a file beside the report, then put it in the report's place in one step: a write that
+    fails leaves an existing report as it was. A revision keeps the report's permissions."""
+    out = out.resolve()
+    tmp = out.with_name(f".{out.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_bytes(content)
+        if out.exists():
+            shutil.copymode(out, tmp)
+        os.replace(tmp, out)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _render_clean(data: dict, output_path: str, template_path: pathlib.Path | None = None) -> str:
@@ -1075,9 +1106,13 @@ def _render_clean(data: dict, output_path: str, template_path: pathlib.Path | No
     # content cannot re-introduce a placeholder for a later key.
     html = re.sub(r"\{\{([A-Z_]+)\}\}", lambda m: data[m.group(1)], html)
 
+    content = _encode(html, data)
     out = pathlib.Path(output_path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(html, encoding="utf-8")
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        _write_report(out, content)
+    except OSError as e:
+        raise RenderValidationError("RENDER_WRITE_FAILED", f"cannot write {out}: {e.strerror or e}") from e
     return str(out)
 
 
