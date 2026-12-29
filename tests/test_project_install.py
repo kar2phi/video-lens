@@ -52,7 +52,7 @@ def paths(stdout):
 def test_preflight_is_found_in_the_project_without_a_base_directory(world, shell):
     project, _, run = world
     install(project)
-    r = run(shell, snippet("video-lens", "preflight.py").replace("$USER_INPUT", "dQw4w9WgXcQ"))
+    r = run(shell, snippet("video-lens", "preflight.py").replace("USER_INPUT", "dQw4w9WgXcQ"))
     assert r.returncode == 0, r.stderr
     assert paths(r.stdout)["SCRIPTS_DIR"] == os.path.realpath(project / ".agents/skills/video-lens/scripts")
 

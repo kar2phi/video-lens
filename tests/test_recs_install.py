@@ -26,7 +26,7 @@ def snippet(request="ai this week"):
     """The fallback snippet of Step 1, as an agent runs it: only the request is filled in."""
     found = [b for b in re.findall(r"```bash\n(.*?)```", SKILL_MD, re.S) if "_sd=" in b]
     assert len(found) == 1
-    return found[0].replace("$USER_REQUEST", request)
+    return found[0].replace("USER_REQUEST", request)
 
 
 @pytest.fixture(params=["bash", "zsh"])
