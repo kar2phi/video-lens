@@ -118,11 +118,10 @@ def _read_json(path: Path) -> dict:
 
 
 def _write_json(path: Path, data: dict) -> None:
-    """Atomic write, file mode 0600."""
+    """Atomic write, file mode 0600 (mkstemp's own)."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
-        os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
             f.write("\n")
@@ -173,6 +172,24 @@ def load_registry() -> list:
         if isinstance(shares, list) else []
 
 
+def _set_corrupt_registry_aside() -> None:
+    """Rename a registry that does not hold a list of shares, so that the next write does not
+    replace it: the manage keys in it may still be readable by hand. Call it with the lock held.
+    A file that is there and cannot be read raises OSError: it may be a good one."""
+    path = registry_path()
+    try:
+        if isinstance(json.loads(path.read_text(encoding="utf-8"))["shares"], list):
+            return
+    except FileNotFoundError:
+        return
+    except (ValueError, TypeError, KeyError):
+        pass
+    aside = path.with_name(f"registry.corrupt-{datetime.now():%Y%m%d-%H%M%S}.json")
+    os.replace(path, aside)
+    print(f"WARNING: the list of shared links was unreadable and is now {aside}; the links in it still "
+          "work, but cannot be updated or revoked from here", file=sys.stderr, flush=True)
+
+
 def save_registry(shares: list) -> None:
     _write_json(registry_path(), {"shares": shares})
 
@@ -207,9 +224,21 @@ def registry_update():
     """The only way to change the registry: yields the shares as they are on disk now, to be
     changed in place, and saves them. Never talk to the service inside."""
     with _registry_lock():
+        _set_corrupt_registry_aside()
         shares = load_registry()
         yield shares
         save_registry(shares)
+
+
+def check_registry() -> None:
+    """Rewrite the registry as it is, before anything is sent: a link whose manage key cannot be
+    saved could never be revoked."""
+    try:
+        with registry_update():
+            pass
+    except OSError as e:
+        raise ShareError("SHARE_INPUT", "nothing was sent: the key that can revoke the link cannot be saved in "
+                                        f"{registry_path().parent} ({e.strerror or e})")
 
 
 def skill_version() -> str:
@@ -505,6 +534,7 @@ def cmd_report(args) -> int:
     if len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > BODY_LIMIT:
         raise ShareError("SHARE_INPUT", TOO_LARGE)
 
+    check_registry()
     source = str(path)
     existing = _share_of(source, load_registry())
     mtime, size = _stat(path)
@@ -531,13 +561,30 @@ def cmd_report(args) -> int:
         entry = {"id": r["id"], "url": r["url"], "manageKey": r["manageKey"], "source": source,
                  "payload_sha": r.get("sha"), "created": now, "updated": now, "mtime": mtime,
                  "size": size, "title": payload.get("title", "")}
-        with registry_update() as shares:   # the new key is on disk before the old link goes
-            shares.append(entry)
+        try:
+            with registry_update() as shares:   # the new key is on disk before the old link goes
+                shares.append(entry)
+        except OSError as e:
+            raise _undo_share(base, entry, e) from e
         if existing and _delete_quietly(base, existing):   # else its key stays, to revoke it later
             _forget_share(existing["id"])
     out(f"SHARE_URL: {entry['url']}")
     out(f"SHARE_ID: {entry['id']}")
     return 0
+
+
+def _undo_share(base: str, entry: dict, cause: OSError) -> ShareError:
+    """Delete a link whose manage key could not be saved, while the key is still in memory."""
+    try:
+        resp = request("DELETE", f"{base}/api/v1/shares/{entry['id']}", key=entry["manageKey"])
+        gone = resp.status < 400 or resp.status == 401
+    except ShareError:
+        gone = False
+    failed = f"the key of the new link could not be saved in {registry_path().parent} ({cause.strerror or cause})"
+    if gone:
+        return ShareError("SHARE_INPUT", f"{failed}, so the link was deleted again")
+    return ShareError("SHARE_INPUT", f"{failed} and {entry['url']} could not be deleted; it is online and this "
+                                     "machine cannot revoke it (the notice form on the service's site can remove it)")
 
 
 def _forget_share(share_id: str) -> None:
