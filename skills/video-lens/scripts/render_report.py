@@ -943,7 +943,10 @@ def sanitise_payload(data: dict, output_path: str = "") -> dict:
         raise RenderValidationError("RENDER_INVALID_VIDEO_ID", f"invalid video id: {video_id!r}")
 
     video_url = str(data.get("VIDEO_URL", ""))
-    linked_id = _extract_youtube_id(video_url)
+    try:
+        linked_id = _extract_youtube_id(video_url.strip().strip("<>.,;"))   # the forms preflight takes
+    except ValueError:
+        linked_id = None
     if linked_id != video_id:
         raise RenderValidationError("RENDER_INVALID_VIDEO_URL", f"invalid video url: {video_url!r}")
 

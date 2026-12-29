@@ -143,10 +143,13 @@ def extract_video_id(raw: str) -> tuple[str, str | None]:
     if VIDEO_ID_RE.fullmatch(raw):
         return raw, None
 
-    if not raw.startswith(("http://", "https://")):
+    if not raw.lower().startswith(("http://", "https://")):
         raw = "https://" + raw.lstrip("/")
 
-    parsed = urlparse(raw)
+    try:
+        parsed = urlparse(raw)
+    except ValueError:   # "https://[bad": urlparse reads the bracket as an IPv6 address
+        return "", "INVALID_INPUT"
     host = parsed.netloc.lower()
     if "/shorts/" in parsed.path:
         return "", "SHORTS_NOT_SUPPORTED"
@@ -404,7 +407,7 @@ def main() -> int:
     request = args.request
     if not request:
         raw, request = (raw.split(None, 1) + ["", ""])[:2]
-    raw = raw.rstrip(",;")   # "<url>, <url>"
+    raw = raw.strip("<>.,;")   # "<url>, <url>", an autolink's <…>, the dot that ends a sentence
 
     video_id, err = extract_video_id(raw)
     if err == "SHORTS_NOT_SUPPORTED":
@@ -471,4 +474,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # The request is printed back; a character stdout cannot encode must not stop the run.
+    sys.stdout.reconfigure(errors="replace")
     sys.exit(main())
