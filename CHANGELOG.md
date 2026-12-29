@@ -8,6 +8,25 @@ tagged from 5.5 on (`v5.5`). Earlier versions here track the `metadata.version` 
 carries its own version; it is called out wherever it moved. Each entry lists the commits
 it was reconstructed from.
 
+## [Unreleased]
+
+- **Your words reach the scripts as you typed them.** A `$100` or a backtick in a request could be
+  changed or run by the shell. The skills now tell the agent how to quote your text (#264).
+- **More links work.** `<https://youtu.be/…>`, `HTTPS://…` and a link with a final dot are accepted,
+  in the Raycast script too. A broken link gives a clear error instead of a crash (#266).
+- **A failed revision keeps your report.** Half an emoji in the new text could leave the existing
+  report empty. The old report now stays until the new one is written in full (#262).
+- **No shared link without its key.** Sharing stops before anything is sent when the key that can
+  revoke the link cannot be saved, and a link whose key is lost after all is deleted again. A
+  damaged list of shared links is set aside instead of overwritten. On Windows, accepting the terms
+  no longer crashes with Python older than 3.13 (#268).
+- **A report opened as a file no longer suggests an open server.** It showed a
+  `python3 -m http.server` command, which other web sites could read your library through. The
+  report and the gallery now say what to ask your agent, whose server answers only for this machine.
+  Reports made with 5.7 or older still show the old command (#267).
+- **Recommendations remember every video.** A title with an unusual line break made its entry
+  unreadable, and a "watched" mark could be lost (#263).
+
 ## [5.7] — 2026-12-23
 
 - **Works with the Python your Mac already has.** All skill scripts run on Python 3.9, the
