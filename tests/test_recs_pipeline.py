@@ -663,6 +663,21 @@ def test_stale_watched_rows_for_unshown_videos_are_pruned_on_load(tmp_path, monk
     assert store.prune_orphan_watched() == 0                # nothing left to prune
 
 
+@pytest.mark.parametrize("sep", ["\u2028", "\u2029", "\u0085"])
+def test_a_title_with_a_unicode_line_break_stays_one_row(tmp_path, monkeypatch, sep):
+    """#263: splitlines() also splits at these, so the video looked as if it was never shown."""
+    W.build(tmp_path, monkeypatch, mode="live")
+    pick = {**_shown("earlierpick", "top", "2026-10-20T09:00:00"), "title": f"Made up{sep}in two lines"}
+    watched = {"event": "outcome", "videoId": "earlierpick", "outcome": "watched", "run": "old-run",
+               "at": "2026-10-26T08:25:00"}
+    stale = {**watched, "videoId": "neverseen01"}
+    store.append_shown([pick, watched, stale])
+    assert store.read_shown() == [pick, watched, stale]
+    assert store.prune_orphan_watched() == 1                # the stale row only
+    assert store.read_shown() == [pick, watched]
+    assert store.shown_path().read_text(encoding="utf-8").count("\n") == 2
+
+
 def test_a_run_prunes_stale_watched_rows_so_they_no_longer_exclude_videos(tmp_path, monkeypatch):
     W.build(tmp_path, monkeypatch)
     store.append_shown([{"event": "outcome", "videoId": W.A_HOT, "outcome": "watched", "run": "old-run",

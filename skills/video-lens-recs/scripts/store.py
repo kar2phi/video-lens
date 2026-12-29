@@ -200,10 +200,16 @@ def append_shown(records) -> None:
         os.chmod(p, 0o600)
 
 
+def _shown_lines() -> list[str]:
+    """The rows as text. Split at "\\n" only: a title may hold U+2028, U+2029 or U+0085, which
+    splitlines() takes for the end of a line."""
+    return [line for line in shown_path().read_text(encoding="utf-8").split("\n") if line]
+
+
 def read_shown() -> list[dict]:
     out = []
     try:
-        lines = shown_path().read_text(encoding="utf-8").splitlines()
+        lines = _shown_lines()
     except OSError:
         return out
     for line in lines:
@@ -223,7 +229,7 @@ def prune_orphan_watched() -> int:
     disk. A row the user wrote with `feedback watched` has no run id and stays."""
     p = shown_path()
     try:
-        lines = p.read_text(encoding="utf-8").splitlines()
+        lines = _shown_lines()
     except OSError:
         return 0
     parsed = []
