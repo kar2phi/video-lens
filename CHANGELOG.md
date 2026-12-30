@@ -18,7 +18,8 @@ it was reconstructed from.
 - **A failed revision keeps your report.** Half an emoji in the new text could leave the existing
   report empty. The old report now stays until the new one is written in full (#262).
 - **No shared link without its key.** Sharing stops before anything is sent when the key that can
-  revoke the link cannot be saved, and a link whose key is lost after all is deleted again. A
+  revoke the link cannot be saved, and a link whose key is lost after all is deleted again where
+  possible. A
   damaged list of shared links is set aside instead of overwritten. On Windows, accepting the terms
   no longer crashes with Python older than 3.13 (#268).
 - **A report opened as a file no longer suggests an open server.** It showed a
