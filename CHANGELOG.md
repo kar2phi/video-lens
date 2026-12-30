@@ -10,8 +10,9 @@ it was reconstructed from.
 
 ## [Unreleased]
 
-- **Your words reach the scripts as you typed them.** A `$100` or a backtick in a request could be
-  changed or run by the shell. The skills now tell the agent how to quote your text (#264).
+- **Your request arrives as you typed it.** A `$100` or a backtick in the request that starts a
+  report or recommendations could be changed or run by the shell. The skills now tell the agent how
+  to quote it (#264).
 - **More links work.** `<https://youtu.be/…>`, `HTTPS://…` and a link with a final dot are accepted,
   in the Raycast script too. A broken link gives a clear error instead of a crash (#266).
 - **A failed revision keeps your report.** Half an emoji in the new text could leave the existing
