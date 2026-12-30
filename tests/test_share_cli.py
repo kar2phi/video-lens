@@ -455,6 +455,83 @@ def test_a_link_whose_key_cannot_be_saved_is_deleted_again(env, monkeypatch, del
         assert f"{env.fake.url}/s/{share_id}/" in err and "notice form" in err
 
 
+def test_a_report_path_that_is_not_utf8_stops_before_anything_is_sent(env, monkeypatch):
+    """A Linux file name can hold any bytes; Python shows them as surrogate escapes, which the
+    registry cannot store. macOS refuses such a name, so the file is not really made here."""
+    env.accept()
+    payload = sr.read_payload(env.report())
+    monkeypatch.setattr(sr, "find_report", lambda _t: env.reports / "caf\udce9.html")
+    monkeypatch.setattr(sr, "read_payload", lambda _p: payload)
+    before = env.api_log()
+    code, out, err = env.run("report", "x.html")
+    assert code == 1 and out == ""
+    assert err.startswith("ERROR:SHARE_INPUT: ") and "nothing was sent" in err and "caf\\udce9.html" in err
+    assert env.api_log() == before and env.fake.state.shares == {}
+
+
+def break_the_save_after_the_post(monkeypatch, error, saved=False):
+    """`error` comes out of the save that follows the POST, before or after the file is replaced."""
+    real_once, real_save = sr._once, sr.save_registry
+
+    def broken_save(shares):
+        if saved:
+            real_save(shares)
+        raise error
+
+    def once(method, *rest):
+        resp = real_once(method, *rest)
+        if method == "POST":
+            monkeypatch.setattr(sr, "save_registry", broken_save)
+        return resp
+
+    monkeypatch.setattr(sr, "_once", once)
+
+
+def run_interrupted(env, *argv):
+    with pytest.raises(KeyboardInterrupt):
+        env.run(*argv)
+    cap = env.capsys.readouterr()
+    env.outputs += [cap.out, cap.err]
+    return cap.out, cap.err
+
+
+def test_any_error_while_saving_the_key_deletes_the_link_again(env, monkeypatch):
+    env.accept()
+    path = env.report()
+    break_the_save_after_the_post(monkeypatch, ValueError("cannot be encoded"))
+    code, out, err = env.run("report", path)
+    assert code == 1 and out == ""
+    assert err.startswith("ERROR:SHARE_INPUT: ") and "cannot be encoded" in err and "deleted again" in err
+    assert env.fake.state.shares == {} and env.registry() == []
+
+
+@pytest.mark.parametrize("deletable", [True, False])
+def test_an_interrupt_before_the_key_is_saved_deletes_the_link_again(env, monkeypatch, deletable):
+    env.accept()
+    path = env.report()
+    break_the_save_after_the_post(monkeypatch, KeyboardInterrupt())
+    if not deletable:
+        env.fault(status=500, error="internal", times=20, match="DELETE")
+    out, err = run_interrupted(env, "report", path)
+    assert out == "" and env.registry() == []
+    if deletable:
+        assert env.fake.state.shares == {} and "deleted again" in err
+    else:
+        (share_id,) = env.fake.state.shares
+        assert f"{env.fake.url}/s/{share_id}/" in err and "notice form" in err
+
+
+def test_an_interrupt_after_the_key_is_saved_keeps_the_link(env, monkeypatch):
+    env.accept()
+    path = env.report()
+    with monkeypatch.context() as m:
+        break_the_save_after_the_post(m, KeyboardInterrupt(), saved=True)
+        run_interrupted(env, "report", path)
+    (entry,) = env.registry()
+    assert set(env.fake.state.shares) == {entry["id"]}
+    assert env.run("revoke", entry["id"])[0] == 0 and env.fake.state.shares == {}
+
+
 @pytest.mark.parametrize("content", ['{"shares": [{"id": "AAAA', "", "[]", '{"shares": {}}', b"\xff\xfe\x00"])
 def test_a_corrupt_registry_is_set_aside_before_the_next_link(env, content):
     env.accept()
