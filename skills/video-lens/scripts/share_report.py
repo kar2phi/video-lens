@@ -534,8 +534,13 @@ def cmd_report(args) -> int:
     if len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > BODY_LIMIT:
         raise ShareError("SHARE_INPUT", TOO_LARGE)
 
-    check_registry()
     source = str(path)
+    try:
+        source.encode("utf-8")
+    except UnicodeEncodeError:   # the registry is UTF-8 and keeps the path beside the key
+        raise ShareError("SHARE_INPUT", f"nothing was sent: the path {source!a} is not valid UTF-8; "
+                                        "rename the file or folder, then share again")
+    check_registry()
     existing = _share_of(source, load_registry())
     mtime, size = _stat(path)
     now = int(time.time())
@@ -564,8 +569,14 @@ def cmd_report(args) -> int:
         try:
             with registry_update() as shares:   # the new key is on disk before the old link goes
                 shares.append(entry)
-        except OSError as e:
-            raise _undo_share(base, entry, e) from e
+        except BaseException as e:   # an interrupt too
+            if any(s["id"] == entry["id"] for s in load_registry()):   # it came after the key was saved
+                raise
+            undone = _undo_share(base, entry, e)
+            if isinstance(e, Exception):
+                raise undone from e
+            print(f"ERROR:{undone.code}: {undone.message}", file=sys.stderr, flush=True)
+            raise
         if existing and _delete_quietly(base, existing):   # else its key stays, to revoke it later
             _forget_share(existing["id"])
     out(f"SHARE_URL: {entry['url']}")
@@ -573,14 +584,15 @@ def cmd_report(args) -> int:
     return 0
 
 
-def _undo_share(base: str, entry: dict, cause: OSError) -> ShareError:
+def _undo_share(base: str, entry: dict, cause: BaseException) -> ShareError:
     """Delete a link whose manage key could not be saved, while the key is still in memory."""
     try:
         resp = request("DELETE", f"{base}/api/v1/shares/{entry['id']}", key=entry["manageKey"])
         gone = resp.status < 400 or resp.status == 401
     except ShareError:
         gone = False
-    failed = f"the key of the new link could not be saved in {registry_path().parent} ({cause.strerror or cause})"
+    reason = getattr(cause, "strerror", None) or str(cause) or type(cause).__name__
+    failed = f"the key of the new link could not be saved in {registry_path().parent} ({reason})"
     if gone:
         return ShareError("SHARE_INPUT", f"{failed}, so the link was deleted again")
     return ShareError("SHARE_INPUT", f"{failed} and {entry['url']} could not be deleted; it is online and this "
