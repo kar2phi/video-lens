@@ -1,4 +1,4 @@
-"""#16: the URL forms preflight takes, its playlist message, and more than one video in the input.
+"""#16, #266: the URL forms preflight takes, its playlist message, and more than one video in the input.
 No network."""
 import subprocess
 import sys
@@ -48,6 +48,53 @@ def run(tmp_path):
 
 def lines(result, key):
     return [line.split(": ", 1)[1] for line in result.stdout.splitlines() if line.startswith(key + ": ")]
+
+
+# As pasted from an autolink, a shouting phone keyboard, and the end of a sentence (#266).
+WRAPPED = [
+    f"<https://youtu.be/{VID}>",
+    f"HTTPS://youtu.be/{VID}",
+    f"https://youtu.be/{VID}.",
+    f"<HTTPS://WWW.YouTube.com/watch?v={VID}>.",
+    f"https://www.youtube.com/watch?v={VID}.",
+]
+
+
+@pytest.mark.parametrize("url", WRAPPED)
+@pytest.mark.parametrize("request_text", ["", " in Spanish"])
+def test_a_link_in_brackets_in_capitals_or_with_a_final_dot_runs(run, url, request_text):
+    r = run(url + request_text)
+    assert r.returncode == 0, r.stderr
+    assert lines(r, "VIDEO_ID") == [VID]
+    assert lines(r, "LANG_CODE") == ["es" if request_text else ""]
+
+
+@pytest.mark.parametrize("url", WRAPPED)
+def test_the_renderer_takes_a_wrapped_link_as_video_url(url):
+    clean = render_report.sanitise_payload({
+        "VIDEO_ID": VID, "VIDEO_URL": url, "VIDEO_TITLE": "Made up", "SUMMARY": "S.", "TAKEAWAY": "T.",
+        "KEY_POINTS": "<li><strong>P</strong> — why</li>", "OUTLINE": "", "DESCRIPTION_SECTION": "", "TAGS": [],
+    })
+    assert clean["VIDEO_URL"] == f"https://www.youtube.com/watch?v={VID}"
+
+
+@pytest.mark.parametrize("text", [
+    "https://[bad", "[", "http://[::1", "https://youtu.be]/x", "//[", "https://\u2100.com/x",
+    "", " ", "<>", ".", "%", "https://", "://", "😀", b"https://youtu.be/\xff",
+])
+def test_input_that_is_no_link_is_an_error_line_not_a_traceback(run, text):
+    r = run(text)
+    assert r.returncode == 1 and r.stdout == ""
+    assert r.stderr.startswith("ERROR:INVALID_INPUT ") and "Traceback" not in r.stderr
+
+
+@pytest.mark.parametrize("request_text", [
+    b"compare it with https://[bad", b"and https://youtu.be/[", b"a broken byte \xff here",
+])
+def test_an_odd_request_beside_a_good_link_is_no_traceback(run, request_text):
+    r = run(f"https://youtu.be/{VID} ".encode() + request_text)
+    assert r.returncode == 0 and "Traceback" not in r.stderr, r.stderr
+    assert lines(r, "VIDEO_ID") == [VID]
 
 
 @pytest.mark.parametrize("url", [

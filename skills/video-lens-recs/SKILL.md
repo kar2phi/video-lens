@@ -6,7 +6,7 @@ compatibility: "Requires Python 3.9+ and yt-dlp (which needs Python 3.10+; on PA
 allowed-tools: Bash Read Write
 metadata:
   author: kar2phi
-  version: "0.4"
+  version: "0.5"
 ---
 
 You recommend YouTube videos on a topic the user cares about. Scripts fetch, filter, score and render; you judge relevance and write a one-line reason per pick. You never write HTML, and you never recommend a video that is not in the candidate table.
@@ -15,7 +15,7 @@ You recommend YouTube videos on a topic the user cares about. Scripts fetch, fil
 
 | Step | Run | Keep as literal values |
 |---|---|---|
-| 1 Recommend | `recs.py recommend -- "<request>"` | `SCRIPTS_DIR`, `RUN_DIR`, the profile and the candidate table |
+| 1 Recommend | `recs.py recommend -- '<request>'` | `SCRIPTS_DIR`, `RUN_DIR`, the profile and the candidate table |
 | 2 Judge | `Write` `RUN_DIR/picks.json` | — |
 | 3 Render | `recs.py render "RUN_DIR"` | the chat list, the `HTML_REPORT:` line |
 
@@ -33,13 +33,13 @@ Each Bash call runs in a **fresh shell**: substitute `SCRIPTS_DIR` and `RUN_DIR`
 
 ### 1. Recommend
 
-If your harness told you this skill's base directory, run `python3 "<base directory>/scripts/recs.py" recommend -- "$USER_REQUEST"`. Otherwise discover the scripts, in the home folders and then in the current project's:
+If your harness told you this skill's base directory, run `python3 "<base directory>/scripts/recs.py" recommend -- 'USER_REQUEST'`. Otherwise discover the scripts, in the home folders and then in the current project's:
 
 ```bash
-_sd=$(for r in ~ "$PWD"; do for a in agents claude copilot gemini cursor windsurf opencode codex; do d="$r/.$a/skills/video-lens-recs/scripts"; [ -d "$d" ] && echo "$d" && break 2; done; done); [ -z "$_sd" ] && echo "Scripts not found — install from github.com/kar2phi/video-lens" && exit 1; python3 "$_sd/recs.py" recommend -- "$USER_REQUEST"
+_sd=$(for r in ~ "$PWD"; do for a in agents claude copilot gemini cursor windsurf opencode codex; do d="$r/.$a/skills/video-lens-recs/scripts"; [ -d "$d" ] && echo "$d" && break 2; done; done); [ -z "$_sd" ] && echo "Scripts not found — install from github.com/kar2phi/video-lens" && exit 1; python3 "$_sd/recs.py" recommend -- 'USER_REQUEST'
 ```
 
-Substitute `$USER_REQUEST` with the user's request in their own words, e.g. `"what's new in AI this week"`. The script reads the topic and the time window from it. It asks YouTube slowly on purpose, two lookups at a time: expect roughly 1–3 minutes, more with many channels, and less when it repeats a request within 6 hours. Set the Bash timeout to 10 minutes.
+Substitute `USER_REQUEST` with the user's request in their own words. Keep the single quotes, since the shell expands `$` and backticks inside double ones, and write each `'` in the text as `'\''`: `'what'\''s new in AI this week'`. The script reads the topic and the time window from it. It asks YouTube slowly on purpose, two lookups at a time: expect roughly 1–3 minutes, more with many channels, and less when it repeats a request within 6 hours. Set the Bash timeout to 10 minutes.
 
 - `NEEDS_SETUP:` — no topics yet: go to **Setup**.
 - `SETUP_NEEDED: yt-dlp` — yt-dlp is missing, and most sources need it. Before anything else, relay the command in the line and ask once whether to run it (it installs into video-lens's own folder, not the system Python). On yes, run it and then this step again; on no, carry on and say results are limited.

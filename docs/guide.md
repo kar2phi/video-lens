@@ -181,9 +181,10 @@ to let Raycast control that terminal (macOS Automation permission).
   answers only as `localhost` or `127.0.0.1` on that port, so other web sites cannot read your library
   through it.
 - **The report opened as a file** (`file://…`), so the video does not play: YouTube's player
-  needs a web address. The page shows the command that serves the folder
-  (`python3 -m http.server 8765 --bind 127.0.0.1 --directory …`) with a Copy button, and
-  opens the served page by itself once the server answers. The gallery does the same. That plain
-  server does not check which name it is asked under, so stop it (Ctrl+C) when you are done.
+  needs a web address. Ask your agent "show my video-lens gallery": the page has the words with a
+  Copy button and opens the served page by itself once the server answers. The gallery does the
+  same. A report you keep outside the library has only its link to YouTube. Reports made with 5.7
+  or older still show a `python3 -m http.server` command; ask your agent instead, since that server
+  does not check which name it is asked under.
 - **YouTube Shorts** are not supported.
 - **Windows** is best effort: fixes are welcome, but it is not tested.

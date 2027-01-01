@@ -1901,6 +1901,24 @@ def test_raycast_takes_the_hosts_preflight_takes():
     assert refused("https://youtube.com.example/watch?v=dQw4w9WgXcQ") and refused("https://notyoutube.com/x")
 
 
+@pytest.mark.parametrize("url", [
+    "<https://youtu.be/dQw4w9WgXcQ>", "HTTPS://YouTu.be/dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ.",
+    "<https://youtu.be/dQw4w9WgXcQ>.", "https://[bad", "<https://notyoutube.com/x>",
+])
+def test_raycast_takes_the_link_forms_preflight_takes(tmp_path, url):
+    """#266: from the clipboard to the link it hands on, the script agrees with preflight.py."""
+    src = (REPO_ROOT / "tools" / "raycast-video-lens.sh").read_text(encoding="utf-8")
+    # The script up to its launchers, with the dialog left out.
+    head = re.sub(r"^  osascript .*?(?=^  exit 1$)", "", src[:src.index("# Prefer cmux")], flags=re.S | re.M)
+    r = subprocess.run(["bash", "-c", head + 'printf "%s" "$ytURL"', "_", url], capture_output=True, text=True)
+    run = lambda text: subprocess.run(  # noqa: E731
+        [sys.executable, str(SCRIPT_DIR / "preflight.py"), "--", text], capture_output=True, text=True,
+        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "VIDEO_LENS_NO_UPDATE_CHECK": "1"})
+    assert r.returncode == run(url).returncode, r.stderr
+    if r.returncode == 0:
+        assert "VIDEO_ID: dQw4w9WgXcQ\n" in run(r.stdout).stdout
+
+
 @pytest.mark.skipif(not shutil.which("osascript"), reason="needs osascript")
 @pytest.mark.parametrize("text", ['x" & (do shell script "touch PWNED") & "', "-e beep", "plain text"])
 def test_raycast_shows_clipboard_text_and_never_runs_it(tmp_path, text):

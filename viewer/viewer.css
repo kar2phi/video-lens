@@ -122,9 +122,9 @@ h2 {
 .player a { color: inherit; }
 .player-note code { background: rgba(255, 255, 255, 0.12); user-select: all; -webkit-user-select: all; }
 .watch-link { font: 600 1rem var(--sans); }
-/* The file:// note (pre-A1 flow): command with Copy, server state, Open with countdown. */
+/* The file:// note: what to ask the agent with Copy, server state, Open with countdown. */
 .file-note { display: flex; flex-direction: column; gap: 0.45rem; width: 100%; max-width: 30rem; text-align: left; font: 400 0.8rem/1.5 var(--sans); }
-.file-note[hidden] { display: none; }
+.file-note[hidden], .file-note [hidden] { display: none; }
 .player:has(> .file-note:not([hidden])) { aspect-ratio: auto; max-height: none; } /* grow to fit, never clip */
 .file-note .player-note { text-align: center; margin-bottom: 0.3rem; }
 .file-step { margin: 0.3rem 0 0; display: flex; justify-content: space-between; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; }

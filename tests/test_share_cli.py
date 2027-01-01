@@ -399,6 +399,180 @@ def test_registry_lock_uses_msvcrt_without_fcntl(env, monkeypatch):
     assert [s["id"] for s in env.registry()] == ["A" * 22]
 
 
+# ── the keys survive (#268): no case may end with a live link whose key is gone ─
+
+needs_permissions = pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="needs folder permissions that hold")
+
+
+@needs_permissions
+@pytest.mark.parametrize("used_before", [False, True])
+def test_an_unwritable_registry_folder_stops_before_anything_is_sent(env, used_before):
+    env.accept()
+    path = env.report()
+    folder = sr.registry_path().parent
+    if used_before:
+        assert env.run("report", env.report("other.html"))[0] == 0
+    folder.mkdir(parents=True, exist_ok=True)
+    folder.chmod(0o500)
+    try:
+        before = env.api_log()
+        code, out, err = env.run("report", path)
+    finally:
+        folder.chmod(0o700)
+    assert code == 1 and out == ""
+    assert err.startswith("ERROR:SHARE_INPUT: ") and str(folder) in err and "nothing was sent" in err
+    assert env.api_log() == before
+    assert env.run("report", path)[0] == 0      # it works once the folder is writable again
+
+
+@needs_permissions
+@pytest.mark.parametrize("deletable", [True, False])
+def test_a_link_whose_key_cannot_be_saved_is_deleted_again(env, monkeypatch, deletable):
+    """The folder was writable before the POST and is not after it (a full disk, a lost mount)."""
+    env.accept()
+    path = env.report()
+    folder = sr.registry_path().parent
+    real = sr._once
+
+    def lose_the_folder(method, *rest):
+        resp = real(method, *rest)
+        if method == "POST":
+            folder.chmod(0o500)
+        return resp
+
+    monkeypatch.setattr(sr, "_once", lose_the_folder)
+    if not deletable:
+        env.fault(status=500, error="internal", times=20, match="DELETE")
+    try:
+        code, out, err = env.run("report", path)
+    finally:
+        folder.chmod(0o700)
+    assert code == 1 and out == "" and err.splitlines()[-1].startswith("ERROR:SHARE_INPUT: ")
+    if deletable:
+        assert env.fake.state.shares == {} and "deleted again" in err
+    else:
+        (share_id,) = env.fake.state.shares
+        assert f"{env.fake.url}/s/{share_id}/" in err and "notice form" in err
+
+
+def test_a_report_path_that_is_not_utf8_stops_before_anything_is_sent(env, monkeypatch):
+    """A Linux file name can hold any bytes; Python shows them as surrogate escapes, which the
+    registry cannot store. macOS refuses such a name, so the file is not really made here."""
+    env.accept()
+    payload = sr.read_payload(env.report())
+    monkeypatch.setattr(sr, "find_report", lambda _t: env.reports / "caf\udce9.html")
+    monkeypatch.setattr(sr, "read_payload", lambda _p: payload)
+    before = env.api_log()
+    code, out, err = env.run("report", "x.html")
+    assert code == 1 and out == ""
+    assert err.startswith("ERROR:SHARE_INPUT: ") and "nothing was sent" in err and "caf\\udce9.html" in err
+    assert env.api_log() == before and env.fake.state.shares == {}
+
+
+def break_the_save_after_the_post(monkeypatch, error, saved=False):
+    """`error` comes out of the save that follows the POST, before or after the file is replaced."""
+    real_once, real_save = sr._once, sr.save_registry
+
+    def broken_save(shares):
+        if saved:
+            real_save(shares)
+        raise error
+
+    def once(method, *rest):
+        resp = real_once(method, *rest)
+        if method == "POST":
+            monkeypatch.setattr(sr, "save_registry", broken_save)
+        return resp
+
+    monkeypatch.setattr(sr, "_once", once)
+
+
+def run_interrupted(env, *argv):
+    with pytest.raises(KeyboardInterrupt):
+        env.run(*argv)
+    cap = env.capsys.readouterr()
+    env.outputs += [cap.out, cap.err]
+    return cap.out, cap.err
+
+
+def test_any_error_while_saving_the_key_deletes_the_link_again(env, monkeypatch):
+    env.accept()
+    path = env.report()
+    break_the_save_after_the_post(monkeypatch, ValueError("cannot be encoded"))
+    code, out, err = env.run("report", path)
+    assert code == 1 and out == ""
+    assert err.startswith("ERROR:SHARE_INPUT: ") and "cannot be encoded" in err and "deleted again" in err
+    assert env.fake.state.shares == {} and env.registry() == []
+
+
+@pytest.mark.parametrize("deletable", [True, False])
+def test_an_interrupt_before_the_key_is_saved_deletes_the_link_again(env, monkeypatch, deletable):
+    env.accept()
+    path = env.report()
+    break_the_save_after_the_post(monkeypatch, KeyboardInterrupt())
+    if not deletable:
+        env.fault(status=500, error="internal", times=20, match="DELETE")
+    out, err = run_interrupted(env, "report", path)
+    assert out == "" and env.registry() == []
+    if deletable:
+        assert env.fake.state.shares == {} and "deleted again" in err
+    else:
+        (share_id,) = env.fake.state.shares
+        assert f"{env.fake.url}/s/{share_id}/" in err and "notice form" in err
+
+
+def test_an_interrupt_after_the_key_is_saved_keeps_the_link(env, monkeypatch):
+    env.accept()
+    path = env.report()
+    with monkeypatch.context() as m:
+        break_the_save_after_the_post(m, KeyboardInterrupt(), saved=True)
+        run_interrupted(env, "report", path)
+    (entry,) = env.registry()
+    assert set(env.fake.state.shares) == {entry["id"]}
+    assert env.run("revoke", entry["id"])[0] == 0 and env.fake.state.shares == {}
+
+
+@pytest.mark.parametrize("content", ['{"shares": [{"id": "AAAA', "", "[]", '{"shares": {}}', b"\xff\xfe\x00"])
+def test_a_corrupt_registry_is_set_aside_before_the_next_link(env, content):
+    env.accept()
+    registry = sr.registry_path()
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    content = content if isinstance(content, bytes) else content.encode()
+    registry.write_bytes(content)
+    code, out, err = env.run("report", env.report())
+    assert code == 0, err
+    (kept,) = registry.parent.glob("registry.corrupt-*.json")
+    assert kept.read_bytes() == content
+    assert err.startswith("WARNING: ") and str(kept) in err
+    assert [s["id"] for s in env.registry()] == lines(out, "SHARE_ID:")
+    code, _, err = env.run("report", env.report("other.html"))
+    assert code == 0 and err == "" and len(env.registry()) == 2
+
+
+@needs_permissions
+def test_a_registry_that_cannot_be_read_is_not_replaced(env):
+    env.accept()
+    assert env.run("report", env.report())[0] == 0
+    registry = sr.registry_path()
+    before = registry.read_bytes()
+    registry.chmod(0o000)
+    try:
+        sent = env.api_log()
+        code, _, err = env.run("report", env.report("other.html"))
+        assert code == 1 and err.startswith("ERROR:SHARE_INPUT: ") and env.api_log() == sent
+    finally:
+        registry.chmod(0o600)
+    assert registry.read_bytes() == before
+
+
+def test_the_state_is_saved_without_os_fchmod(env, monkeypatch):
+    """Windows has it from Python 3.13 on."""
+    monkeypatch.delattr(os, "fchmod", raising=False)
+    env.accept()
+    assert env.run("report", env.report())[0] == 0
+    assert len(env.registry()) == 1
+
+
 # ── by video ID or title ─────────────────────────────────────────────────────
 
 A_ID, B_ID = "AAAAAAAAAAA", "-BBBBBBBBB_"
