@@ -11,7 +11,7 @@ license: MIT
 allowed-tools: Bash Read
 metadata:
   author: kar2phi
-  version: "2.4"
+  version: "2.5"
 ---
 
 # video-lens-gallery
